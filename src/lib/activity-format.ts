@@ -84,8 +84,7 @@ export function describeActivity(input: {
 
   if (typeof details?.email === "string") {
     extras.push(details.email);
-  }
-  if (typeof details?.name === "string") {
+  } else if (typeof details?.name === "string") {
     extras.push(details.name);
   }
   if (typeof details?.from === "string" && typeof details?.to === "string") {

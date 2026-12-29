@@ -138,7 +138,7 @@ export async function createUserWithTemporaryPassword(input: {
       action: "user.create",
       entityType: "user",
       entityId: userId,
-      details: { email, role: input.role },
+      details: { email, name, role: input.role },
     });
   });
 
@@ -159,6 +159,7 @@ export async function changeUserRole(input: {
     const [target] = await tx
       .select({
         id: user.id,
+        email: user.email,
         role: user.role,
         banned: user.banned,
       })
@@ -186,7 +187,7 @@ export async function changeUserRole(input: {
       action: "user.role",
       entityType: "user",
       entityId: input.userId,
-      details: { from: target.role, to: input.role },
+      details: { email: target.email, from: target.role, to: input.role },
     });
   });
 
@@ -204,6 +205,7 @@ export async function disableUser(input: {
     const [target] = await tx
       .select({
         id: user.id,
+        email: user.email,
         role: user.role,
         banned: user.banned,
       })
@@ -236,7 +238,7 @@ export async function disableUser(input: {
       action: "user.disable",
       entityType: "user",
       entityId: input.userId,
-      details: { reason: input.reason ?? null },
+      details: { email: target.email },
     });
   });
 
@@ -248,7 +250,7 @@ export async function enableUser(input: { userId: string }): Promise<ManagedUser
 
   await db.transaction(async (tx) => {
     const [target] = await tx
-      .select({ id: user.id })
+      .select({ id: user.id, email: user.email })
       .from(user)
       .where(eq(user.id, input.userId))
       .limit(1);
@@ -269,6 +271,7 @@ export async function enableUser(input: { userId: string }): Promise<ManagedUser
       action: "user.enable",
       entityType: "user",
       entityId: input.userId,
+      details: { email: target.email },
     });
   });
 
@@ -287,7 +290,7 @@ export async function resetUserPassword(input: {
 
   await db.transaction(async (tx) => {
     const [target] = await tx
-      .select({ id: user.id })
+      .select({ id: user.id, email: user.email })
       .from(user)
       .where(eq(user.id, input.userId))
       .limit(1);
@@ -310,6 +313,7 @@ export async function resetUserPassword(input: {
       action: "user.reset_password",
       entityType: "user",
       entityId: input.userId,
+      details: { email: target.email },
     });
   });
 
@@ -323,7 +327,7 @@ export async function resetUserAuthenticator(input: {
 
   await db.transaction(async (tx) => {
     const [target] = await tx
-      .select({ id: user.id })
+      .select({ id: user.id, email: user.email })
       .from(user)
       .where(eq(user.id, input.userId))
       .limit(1);
@@ -341,6 +345,7 @@ export async function resetUserAuthenticator(input: {
       action: "user.reset_2fa",
       entityType: "user",
       entityId: input.userId,
+      details: { email: target.email },
     });
   });
 

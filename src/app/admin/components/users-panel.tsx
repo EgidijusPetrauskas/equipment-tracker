@@ -143,6 +143,13 @@ export function UsersPanel({ users }: { users: AdminUserView[] }) {
         </Alert>
       ) : null}
 
+      {activeAdmins <= 1 ? (
+        <Alert>
+          <AlertTitle>One active admin</AlertTitle>
+          <AlertDescription>{LAST_ADMIN_HELP}</AlertDescription>
+        </Alert>
+      ) : null}
+
       {users.length === 0 ? (
         <Empty className="border">
           <EmptyHeader>
@@ -170,14 +177,14 @@ export function UsersPanel({ users }: { users: AdminUserView[] }) {
             ))}
           </div>
           <div className="hidden md:block">
-            <Table>
+            <Table className="table-fixed">
               <TableHeader>
                 <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Role</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Two-factor</TableHead>
-                  <TableHead>Last login</TableHead>
+                  <TableHead className="w-[22%]">Name</TableHead>
+                  <TableHead className="w-[12%]">Role</TableHead>
+                  <TableHead className="w-[16%]">Status</TableHead>
+                  <TableHead className="w-[10%]">Two-factor</TableHead>
+                  <TableHead className="w-[16%]">Last login</TableHead>
                   <TableHead>Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -198,7 +205,7 @@ export function UsersPanel({ users }: { users: AdminUserView[] }) {
                     <TableCell>
                       {user.lastLoginLabel}
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="whitespace-normal">
                       <UserActions
                         user={user}
                         lastAdmin={isLastAdmin(user)}
@@ -450,7 +457,7 @@ function UserActions({
   onAuthenticator: () => void;
 }) {
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex min-w-0 flex-col items-start gap-2">
       <Select
         value={user.role}
         disabled={pending}
@@ -460,7 +467,7 @@ function UserActions({
           }
         }}
       >
-        <SelectTrigger className="w-full md:w-40">
+        <SelectTrigger className="w-full max-w-40">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -471,7 +478,7 @@ function UserActions({
           ))}
         </SelectContent>
       </Select>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-1.5">
         {user.banned ? (
           <Button type="button" size="sm" variant="outline" disabled={pending} onClick={onEnable}>
             Enable
@@ -500,9 +507,6 @@ function UserActions({
           Reset authenticator
         </Button>
       </div>
-      {lastAdmin ? (
-        <p className="text-xs text-muted-foreground">{LAST_ADMIN_HELP}</p>
-      ) : null}
     </div>
   );
 }
