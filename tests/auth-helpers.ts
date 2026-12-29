@@ -9,6 +9,7 @@ export type TestRole = "admin" | "manager" | "accountant";
 
 export async function resetAuthTables(pool: mysql.Pool) {
   await pool.query("delete from movement_submissions");
+  await pool.query("delete from movements where type = 'correction'");
   await pool.query("delete from movements");
   await pool.query("delete from activity_log");
   await pool.query("delete from two_factor");
