@@ -95,28 +95,44 @@ describe("Lithuanian and English formats", () => {
 
 describe("errors in the user's language", () => {
   it("translates by reason and keeps the English message for logs", () => {
-    const movement = new MovementError("insufficient_stock", "insufficientStock", {
-      name: "Žirmūnų g. 5",
+    const movement = new MovementError("wrong_place", "notThere", {
+      name: "Grąžtas",
+      claimed: "Kaunas",
+      actual: "Žirmūnų g. 5",
+      when: new Date("2026-02-12T11:10:00.000Z"),
     });
     expect(movement.message).toBe(
-      "This movement would make stock go below zero at Žirmūnų g. 5.",
+      "Grąžtas was not at Kaunas on 12 Feb 2026, 13:10. The history shows Žirmūnų g. 5.",
     );
-    expect(errorText(lt.t, movement)).toBe(
-      "Judėjimo įrašyti negalima: tuo metu vietoje „Žirmūnų g. 5“ tiek įrangos nebuvo.",
+    expect(errorText(en, movement)).toBe(movement.message);
+    expect(errorText(lt, movement)).toBe(
+      "Pagal istoriją 2026-02-12 13:10 Grąžtas buvo kitur: „Žirmūnų g. 5“, o ne „Kaunas“.",
+    );
+
+    const inUse = new RecordError("archive_blocked", "siteHasEquipmentAndEmployees", {
+      name: "Kaunas",
+      equipment: { count: 12, of: "items" },
+      employees: { count: 1, of: "employees" },
+    });
+    expect(errorText(lt, inUse)).toBe(
+      "Kaunas: čia dar yra 12 įrangos vienetų ir 1 darbuotojas. Prieš archyvuodami viską perkelkite.",
+    );
+    expect(errorText(en, inUse)).toBe(
+      "Kaunas still has 12 items and 1 employee. Move them before archiving.",
     );
 
     const record = new RecordError("invalid_input", "fieldRequired", {
       field: "inventoryNumber",
     });
-    expect(errorText(lt.t, record)).toBe("Užpildykite lauką „Inventorinis numeris“.");
-    expect(errorText(en.t, record)).toBe("Inventory number is required.");
+    expect(errorText(lt, record)).toBe("Užpildykite lauką „Inventorinis numeris“.");
+    expect(errorText(en, record)).toBe("Inventory number is required.");
 
     const auth = new AuthError("FORBIDDEN", "noAccess");
-    expect(errorText(lt.t, auth)).toBe("Neturite teisės atlikti šio veiksmo.");
+    expect(errorText(lt, auth)).toBe("Neturite teisės atlikti šio veiksmo.");
   });
 
   it("does not show the text of unexpected errors", () => {
-    expect(errorText(lt.t, new Error("ER_DUP_ENTRY"))).toBe("Įvyko klaida. Bandykite dar kartą.");
+    expect(errorText(lt, new Error("ER_DUP_ENTRY"))).toBe("Įvyko klaida. Bandykite dar kartą.");
   });
 
   it("translates Better Auth errors by code, then by status", () => {

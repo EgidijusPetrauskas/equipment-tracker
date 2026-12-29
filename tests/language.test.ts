@@ -1,6 +1,7 @@
 import mysql from "mysql2/promise";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { pageEmployeeRows } from "@/lib/record-pages";
+import { loadReportFilterOptions } from "@/app/reports/data";
+import { pagePlacements } from "@/lib/placements";
 import { insertUser, resetAuthTables, signIn } from "./auth-helpers";
 import { openPool, resetDatabase } from "./db-fixture";
 
@@ -118,7 +119,7 @@ describe("language choice", () => {
         [crypto.randomUUID(), name, now, now],
       );
     }
-    const all = await pageEmployeeRows({});
+    const all = await pagePlacements("employee");
     expect(all.rows.map((row) => row.name)).toEqual([
       "Cecilija",
       "Česlovas",
@@ -128,8 +129,10 @@ describe("language choice", () => {
       "Zita",
       "Žana",
     ]);
+    const options = await loadReportFilterOptions();
+    expect(options.employees.map((row) => row.name)).toEqual(all.rows.map((row) => row.name));
     for (const search of ["sarunas", "ŠARŪNAS", "šarūn"]) {
-      const found = await pageEmployeeRows({ search });
+      const found = await pagePlacements("employee", { search });
       expect(found.rows.map((row) => row.name)).toEqual(["Šarūnas"]);
     }
   });

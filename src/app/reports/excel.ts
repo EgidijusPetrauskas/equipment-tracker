@@ -11,7 +11,7 @@ import { movementTypeLabel } from "@/lib/format";
 import { getAppTimezone } from "@/lib/env";
 import type { MovementRow, PlacedRow } from "@/lib/placements";
 
-const EURO_FORMATS: Record<Locale, string> = { lt: '#,##0.00\\ "€"', en: '€#,##0.00' };
+const EURO_FORMATS: Record<Locale, string> = { lt: '#,##0.00 "€"', en: "€#,##0.00" };
 const DATE_TIME_FORMAT = "yyyy-mm-dd hh:mm";
 const HEADER_ROWS = [{ state: "frozen" as const, ySplit: 1 }];
 

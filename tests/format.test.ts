@@ -1,31 +1,44 @@
 import { describe, expect, it } from "vitest";
-import {
-  formatDate,
-  formatDateTime,
-  formatEuro,
-  movementTypeLabel,
-} from "@/lib/format";
+import { dictionaries } from "@/i18n/dictionaries";
+import { movementTypeLabel, placeLabel, routeLabel } from "@/lib/format";
+
+const { lt, en } = dictionaries;
 
 describe("display helpers", () => {
-  it("formats dates in Europe/Vilnius", () => {
-    process.env.APP_TIMEZONE = "Europe/Vilnius";
-    expect(formatDateTime("2026-02-12T11:10:00.000Z")).toBe("12 Feb 2026, 13:10");
-    expect(formatDate("2026-02-12T11:10:00.000Z")).toBe("12 Feb 2026");
-  });
-
-  it("formats euro amounts and leaves missing values blank", () => {
-    expect(formatEuro("289.00")).toBe("€289.00");
-    expect(formatEuro(415.5)).toBe("€415.50");
-    expect(formatEuro(null)).toBe("—");
-    expect(formatEuro("")).toBe("—");
-  });
-
   it("names a movement for equipment and for employees", () => {
-    expect(movementTypeLabel("equipment", "receive")).toBe("Added");
-    expect(movementTypeLabel("equipment", "return")).toBe("Returned to warehouse");
-    expect(movementTypeLabel("equipment", "use")).toBe("Written off");
-    expect(movementTypeLabel("employee", "receive")).toBe("Set to a site");
-    expect(movementTypeLabel("employee", "use")).toBe("Left the company");
-    expect(movementTypeLabel("employee", "correction")).toBe("Correction");
+    expect(movementTypeLabel(en, "equipment", "receive")).toBe("Added");
+    expect(movementTypeLabel(en, "equipment", "return")).toBe("Returned to warehouse");
+    expect(movementTypeLabel(en, "equipment", "use")).toBe("Written off");
+    expect(movementTypeLabel(en, "employee", "receive")).toBe("Set to a site");
+    expect(movementTypeLabel(en, "employee", "use")).toBe("Left the company");
+    expect(movementTypeLabel(en, "employee", "correction")).toBe("Correction");
+  });
+
+  it("names a movement in Lithuanian", () => {
+    expect(movementTypeLabel(lt, "equipment", "receive")).toBe("Pridėta");
+    expect(movementTypeLabel(lt, "equipment", "return")).toBe("Grąžinta į sandėlį");
+    expect(movementTypeLabel(lt, "equipment", "use")).toBe("Nurašyta");
+    expect(movementTypeLabel(lt, "employee", "receive")).toBe("Nurodyta vieta");
+    expect(movementTypeLabel(lt, "employee", "use")).toBe("Nebedirba");
+  });
+
+  it("shows where something went, or why it is nowhere", () => {
+    const row = {
+      subject: "equipment" as const,
+      type: "use" as const,
+      fromLocationName: "Sandėlis",
+      toLocationName: null,
+    };
+    expect(routeLabel(lt, row)).toBe("Sandėlis → Nurašyta");
+    expect(routeLabel(en, row)).toBe("Sandėlis → Written off");
+    expect(routeLabel(lt, { ...row, type: "correction" }, "receive")).toBe(
+      "Sandėlis → Vieta nenurodyta",
+    );
+    expect(routeLabel(lt, { ...row, fromLocationName: null, toLocationName: "Kaunas" })).toBe(
+      "→ Kaunas",
+    );
+    const nowhere = { subject: "employee" as const, status: "ended" as const, locationName: null };
+    expect(placeLabel(lt, nowhere)).toBe("Nebedirba");
+    expect(placeLabel(en, nowhere)).toBe("Left the company");
   });
 });

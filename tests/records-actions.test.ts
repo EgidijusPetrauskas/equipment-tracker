@@ -398,7 +398,7 @@ describe("record server actions", () => {
 
     authState.language = "lt";
     expect(
-      await correctMovementAction(form({ movementId: received.id, itemId: ids.hammer })),
+      await correctMovementAction(received.id, ""),
     ).toEqual({ ok: false, error: "Šis judėjimas jau ištaisytas." });
   });
 });

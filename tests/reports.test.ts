@@ -15,8 +15,9 @@ import {
   removeReportWorkbookFile,
 } from "@/app/reports/excel";
 import { parseReportQuery } from "@/app/reports/params";
+import { createI18n } from "@/i18n";
+import type { Locale } from "@/i18n/locale";
 import { correct } from "@/lib/movements";
-import { text } from "@/lib/text";
 import {
   clearAppTables,
   ids,
@@ -132,11 +133,19 @@ function sheetRows(sheet: ExcelJS.Worksheet, columnCount: number) {
   return rows;
 }
 
-const words = text.excel;
+const EQUIPMENT_COLUMNS = 7;
+const EMPLOYEE_COLUMNS = 4;
+const MOVEMENT_COLUMNS = 12;
 
-async function exportedWorkbook(input: Parameters<typeof parseReportQuery>[0]) {
+async function exportedWorkbook(
+  input: Parameters<typeof parseReportQuery>[0],
+  locale: Locale = "en",
+) {
+  const i18n = createI18n(locale, "Europe/Vilnius");
+  const words = i18n.t.excel;
   const query = parseReportQuery(input);
   const path = await createReportWorkbookFile({
+    i18n,
     query,
     equipment: await loadReportPlacements("equipment", query),
     employees: await loadReportPlacements("employee", query),
@@ -233,9 +242,17 @@ describe("reports export", () => {
       "Employees on date",
       "Movements",
     ]);
-    expect(equipment.getRow(1).values).toEqual([undefined, ...words.equipmentColumns]);
-    expect(employees.getRow(1).values).toEqual([undefined, ...words.employeeColumns]);
-    expect(movements.getRow(1).values).toEqual([undefined, ...words.movementColumns]);
+    expect(equipment.getRow(1).values).toEqual([
+      undefined, "Inventory number", "Name", "Serial number", "Site", "Employee", "Last moved",
+      "Purchase value",
+    ]);
+    expect(employees.getRow(1).values).toEqual([
+      undefined, "Name", "Phone", "Site", "Last moved",
+    ]);
+    expect(movements.getRow(1).values).toEqual([
+      undefined, "Type", "Equipment or employee", "Inventory number", "Name", "From", "To",
+      "Employee", "Happened at", "Entered at", "Entered by", "Corrects", "Note",
+    ]);
     for (const sheet of workbook.worksheets) {
       const headings = (sheet.getRow(1).values as string[]).join(" ");
       expect(headings).not.toMatch(/quantity|unit/i);
@@ -243,7 +260,7 @@ describe("reports export", () => {
       expect(sheet.autoFilter).toBeTruthy();
     }
 
-    expect(sheetRows(equipment, words.equipmentColumns.length)).toEqual([
+    expect(sheetRows(equipment, EQUIPMENT_COLUMNS)).toEqual([
       [
         "EQ-1001",
         "Bosch rotary hammer",
@@ -268,13 +285,13 @@ describe("reports export", () => {
     expect(equipment.getRow(2).getCell(7).numFmt).toBe("€#,##0.00");
 
     expect(
-      sheetRows(employees, words.employeeColumns.length).map((row) => [row[0], row[2], row[3]]),
+      sheetRows(employees, EMPLOYEE_COLUMNS).map((row) => [row[0], row[2], row[3]]),
     ).toEqual([
       ["Aiste Kazlauskaite", "Kaunas fit-out", excelTime("2026-02-01T06:10:00.000Z")],
       ["Jonas Petrauskas", "Vilnius office renovation", excelTime("2026-02-01T06:00:00.000Z")],
     ]);
 
-    const rows = sheetRows(movements, words.movementColumns.length);
+    const rows = sheetRows(movements, MOVEMENT_COLUMNS);
     expect(rows.map((row) => row.slice(0, 7))).toEqual([
       ["Set to a site", "Employee", "", "Jonas Petrauskas", "", "Vilnius office renovation", ""],
       ["Set to a site", "Employee", "", "Aiste Kazlauskaite", "", "Kaunas fit-out", ""],
@@ -294,6 +311,37 @@ describe("reports export", () => {
     expect(movements.getRow(2).getCell(9).type).toBe(ExcelJS.ValueType.Date);
   });
 
+  it("writes the file in Lithuanian for someone who uses Lithuanian", async () => {
+    await seedKnownHistory();
+    const { workbook, equipment, employees, movements } = await exportedWorkbook(
+      { date: "2026-03-20", from: "2026-02-01", to: "2026-03-20" },
+      "lt",
+    );
+    expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual([
+      "Įranga pasirinktą dieną",
+      "Darbuotojai pasirinktą dieną",
+      "Judėjimai",
+    ]);
+    expect(equipment.getRow(1).values).toEqual([
+      undefined, "Inventorinis numeris", "Pavadinimas", "Serijos numeris", "Vieta", "Darbuotojas",
+      "Paskutinis judėjimas", "Įsigijimo vertė",
+    ]);
+    expect(employees.getRow(1).values).toEqual([
+      undefined, "Vardas ir pavardė", "Telefonas", "Vieta", "Paskutinis judėjimas",
+    ]);
+    expect(movements.getRow(1).values).toEqual([
+      undefined, "Veiksmas", "Įranga ar darbuotojas", "Inventorinis numeris",
+      "Pavadinimas arba vardas", "Iš kur", "Į kur", "Kam perduota", "Įvyko", "Įrašyta", "Įrašė",
+      "Taiso įrašą", "Pastaba",
+    ]);
+    expect(equipment.getRow(2).getCell(7).numFmt).toBe('#,##0.00 "€"');
+    const types = sheetRows(movements, 2);
+    expect(new Set(types.map((row) => row[0]))).toEqual(
+      new Set(["Nurodyta vieta", "Pridėta", "Perkelta", "Grąžinta į sandėlį", "Nurašyta", "Taisymas"]),
+    );
+    expect(new Set(types.map((row) => row[1]))).toEqual(new Set(["Įranga", "Darbuotojas"]));
+  });
+
   it("includes later returns, write-offs, moves and corrections", async () => {
     await seedKnownHistory();
     const { equipment, employees, movements } = await exportedWorkbook({
@@ -302,18 +350,18 @@ describe("reports export", () => {
       to: "2026-03-20",
     });
     expect(
-      sheetRows(equipment, words.equipmentColumns.length).map((row) => [row[0], row[3], row[4]]),
+      sheetRows(equipment, EQUIPMENT_COLUMNS).map((row) => [row[0], row[3], row[4]]),
     ).toEqual([
       ["EQ-1001", "Vilnius office renovation", "Jonas Petrauskas"],
       ["EQ-1003", "Main warehouse", ""],
     ]);
     expect(
-      sheetRows(employees, words.employeeColumns.length).map((row) => [row[0], row[2]]),
+      sheetRows(employees, EMPLOYEE_COLUMNS).map((row) => [row[0], row[2]]),
     ).toEqual([
       ["Aiste Kazlauskaite", "Kaunas fit-out"],
       ["Jonas Petrauskas", "Kaunas fit-out"],
     ]);
-    const rows = sheetRows(movements, words.movementColumns.length);
+    const rows = sheetRows(movements, MOVEMENT_COLUMNS);
     expect(rows).toHaveLength(12);
     expect(rows.map((row) => row[0])).toEqual(
       expect.arrayContaining(["Returned to warehouse", "Written off", "Correction"]),
@@ -404,7 +452,7 @@ describe("reports export", () => {
       from: "2026-02-02",
       to: "2026-02-03",
     });
-    const rows = sheetRows(equipment, words.equipmentColumns.length);
+    const rows = sheetRows(equipment, EQUIPMENT_COLUMNS);
     expect(rows.map((row) => row[1])).toEqual(
       expect.arrayContaining(["Grąžtas Šiauliai", "'=1+1"]),
     );
@@ -412,7 +460,7 @@ describe("reports export", () => {
     expect(rows.map((row) => row[2])).toContain("'+serial");
     expect(sheetRows(employees, 2)).toEqual([["Žygimantas Ąžuolas", "+37060000009"]]);
     expect(
-      sheetRows(movements, words.movementColumns.length).map((row) => row[11]),
+      sheetRows(movements, MOVEMENT_COLUMNS).map((row) => row[11]),
     ).toEqual(["", "Pastaba: ąžuolas", "'@SUM(A1)"]);
     expect(equipment.getRow(2).getCell(2).type).not.toBe(ExcelJS.ValueType.Formula);
   });
@@ -425,18 +473,19 @@ describe("reports export", () => {
     expect(anonymous.status).toBe(401);
     expect(anonymous.headers.get("Cache-Control")).toContain("no-store");
 
-    for (const [userId, token] of [
-      [ids.manager, "manager-session-token"],
-      [accountantId, "accountant-session-token"],
-      [adminId, "admin-session-token"],
+    const english = "equipment-and-employees-2026-03-20-movements-2026-02-01-to-2026-03-20.xlsx";
+    const lithuanian = "iranga-ir-darbuotojai-2026-03-20-judejimai-2026-02-01-iki-2026-03-20.xlsx";
+    await pool.query("update `user` set language = 'en' where id = ?", [accountantId]);
+    for (const [userId, token, fileName] of [
+      [ids.manager, "manager-session-token", lithuanian],
+      [accountantId, "accountant-session-token", english],
+      [adminId, "admin-session-token", lithuanian],
     ] as const) {
       const cookie = await cookieFor(pool, userId, token);
       const response = await exportRequest(query, cookie);
       expect(response.status).toBe(200);
       expect(response.headers.get("Cache-Control")).toContain("no-store");
-      expect(response.headers.get("Content-Disposition")).toContain(
-        "equipment-and-employees-2026-03-20-movements-2026-02-01-to-2026-03-20.xlsx",
-      );
+      expect(response.headers.get("Content-Disposition")).toContain(fileName);
       const workbook = await readWorkbook(await response.arrayBuffer());
       expect(workbook.worksheets).toHaveLength(3);
     }
@@ -446,6 +495,9 @@ describe("reports export", () => {
     const cookie = await cookieFor(pool, accountantId, "accountant-invalid-token");
     const badDate = await exportRequest("date=2026-13-40", cookie);
     expect(badDate.status).toBe(400);
+    expect(await badDate.json()).toEqual({
+      error: "Lauke „Kur buvo šią dieną“ pasirinkite tinkamą datą.",
+    });
     const badPeriod = await exportRequest("date=2026-03-20&from=2026-03-21&to=2026-03-20", cookie);
     expect(badPeriod.status).toBe(400);
   });
@@ -519,9 +571,9 @@ describe("reports export", () => {
     const bytes = Buffer.from(await response.arrayBuffer());
     expect(bytes.byteLength).toBeGreaterThan(1000);
     const workbook = await readWorkbook(bytes);
-    expect(workbook.getWorksheet(words.equipmentSheet)!.rowCount).toBe(itemCount + 1);
-    expect(workbook.getWorksheet(words.employeeSheet)!.rowCount).toBe(employeeCount + 1);
-    expect(workbook.getWorksheet(words.movementSheet)!.rowCount).toBe(movementCount + 1);
+    expect(workbook.getWorksheet("Įranga pasirinktą dieną")!.rowCount).toBe(itemCount + 1);
+    expect(workbook.getWorksheet("Darbuotojai pasirinktą dieną")!.rowCount).toBe(employeeCount + 1);
+    expect(workbook.getWorksheet("Judėjimai")!.rowCount).toBe(movementCount + 1);
 
     console.log(
       JSON.stringify({
