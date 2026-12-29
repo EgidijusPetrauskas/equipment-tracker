@@ -2,8 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import type { FilterOption, ReportFilterOptions } from "@/app/reports/data";
-import { reportsExportHref, reportsPageHref, type ReportQuery } from "@/app/reports/params";
+import type { ReportFilterOptions } from "@/app/reports/data";
+import {
+  reportsExportHref,
+  reportsPageHref,
+  type ReportQuery,
+  type ReportView,
+} from "@/app/reports/params";
 import { NativeSelect } from "@/components/native-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,39 +34,6 @@ function FilterField({
   );
 }
 
-function FilterSelect({
-  id,
-  label,
-  all,
-  options,
-  value,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  all: string;
-  options: FilterOption[];
-  value: string | null;
-  onChange: (value: string | null) => void;
-}) {
-  return (
-    <FilterField id={id} label={label}>
-      <NativeSelect
-        id={id}
-        value={value ?? ""}
-        onChange={(event) => onChange(event.target.value || null)}
-      >
-        <option value="">{all}</option>
-        {options.map((option) => (
-          <option key={option.id} value={option.id}>
-            {option.archived ? text.common.archivedOption(option.name) : option.name}
-          </option>
-        ))}
-      </NativeSelect>
-    </FilterField>
-  );
-}
-
 export function ReportsFilters({
   query,
   options,
@@ -73,72 +45,63 @@ export function ReportsFilters({
   const [draft, setDraft] = useState(query);
   const update = (patch: Partial<ReportQuery>) =>
     setDraft((current) => ({ ...current, ...patch }));
-  const ready = { ...draft, search: draft.search.trim() };
+  const ready = { ...draft, equipment: draft.equipment.trim() };
 
   return (
     <form
-      className="grid gap-4 rounded-xl border bg-card p-4 md:grid-cols-2 lg:grid-cols-3"
+      className="grid min-w-0 gap-4 rounded-xl border bg-card p-4 md:grid-cols-2 lg:grid-cols-4"
       onSubmit={(event) => {
         event.preventDefault();
         router.push(reportsPageHref(ready));
       }}
     >
-      <FilterField id="report-date" label={words.date}>
+      <FilterField id="report-month" label={words.month}>
         <Input
-          id="report-date"
-          type="date"
+          id="report-month"
+          type="month"
           className="h-11"
-          value={draft.date}
-          onChange={(event) => update({ date: event.target.value })}
+          value={draft.month}
+          onChange={(event) => update({ month: event.target.value })}
           required
         />
-        <p className="text-xs text-muted-foreground">{words.dateHelp}</p>
+        <p className="text-xs text-muted-foreground">{words.monthHelp}</p>
       </FilterField>
-      <FilterField id="report-from" label={words.from}>
-        <Input
-          id="report-from"
-          type="date"
-          className="h-11"
-          value={draft.from}
-          onChange={(event) => update({ from: event.target.value })}
-          required
-        />
+      <FilterField id="report-view" label={words.view}>
+        <NativeSelect
+          id="report-view"
+          value={draft.view}
+          onChange={(event) => update({ view: event.target.value as ReportView })}
+        >
+          <option value="equipment">{words.viewEquipment}</option>
+          <option value="repairs">{words.viewRepairs}</option>
+          <option value="employees">{words.viewEmployees}</option>
+        </NativeSelect>
       </FilterField>
-      <FilterField id="report-to" label={words.to}>
-        <Input
-          id="report-to"
-          type="date"
-          className="h-11"
-          value={draft.to}
-          onChange={(event) => update({ to: event.target.value })}
-          required
-        />
+      <FilterField id="report-location" label={words.location}>
+        <NativeSelect
+          id="report-location"
+          value={draft.locationId ?? ""}
+          onChange={(event) => update({ locationId: event.target.value || null })}
+        >
+          <option value="">{words.allLocations}</option>
+          {options.locations.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.archived ? text.common.archivedOption(option.name) : option.name}
+            </option>
+          ))}
+        </NativeSelect>
       </FilterField>
-      <FilterField id="report-search" label={words.search}>
-        <Input
-          id="report-search"
-          className="h-11"
-          value={draft.search}
-          onChange={(event) => update({ search: event.target.value })}
-          placeholder={words.searchPlaceholder}
-        />
-      </FilterField>
-      <FilterSelect
-        id="report-location"
-        label={words.location}
-        all={words.allLocations}
-        options={options.locations}
-        value={draft.locationId}
-        onChange={(locationId) => update({ locationId })}
-      />
-      <FilterSelect
-        id="report-employee"
-        label={words.employee}
-        all={words.allEmployees}
-        options={options.employees}
-        value={draft.employeeId}
-        onChange={(employeeId) => update({ employeeId })}
-      />
+      {draft.view === "employees" ? null : (
+        <FilterField id="report-equipment" label={words.equipment}>
+          <Input
+            id="report-equipment"
+            className="h-11"
+            value={draft.equipment}
+            onChange={(event) => update({ equipment: event.target.value })}
+            placeholder={words.equipmentPlaceholder}
+          />
+        </FilterField>
+      )}
       <div className="flex flex-col gap-2 sm:flex-row md:col-span-full">
         <Button type="submit" className="h-11 px-4">
           {words.show}

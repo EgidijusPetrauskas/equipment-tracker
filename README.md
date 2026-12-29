@@ -1,6 +1,6 @@
 # Equipment Tracker
 
-Equipment Tracker shows which site each piece of equipment and each employee is set to, now and on any past date. Managers record moves. Accountants open a date and download an Excel file. Admins add users, set roles, and review the activity log.
+Equipment Tracker shows which site each piece of equipment and each employee is set to, now and on any past day. Managers record moves and repairs. Accountants open a month and download an Excel file. Admins add users, set roles, and review the activity log.
 
 There is no public sign-up. Employees do not log in.
 
@@ -9,10 +9,12 @@ There is no public sign-up. Employees do not log in.
 - Every item is one single thing with its own inventory number. There are no quantities.
 - Equipment and employees work the same way. Each one is set to a site, or to the warehouse, and is moved with a date. A move can be entered late, as long as it fits the history.
 - Moves are never edited or deleted. A mistake is fixed with a correction, and both stay in the history.
-- Equipment at a site can also have one employee who has it. This is optional. Equipment in the warehouse has no employee, so returning an item or writing it off clears the employee.
+- Equipment at a site can also have one employee who has it. This is optional. Equipment in the warehouse has no employee, so returning an item clears the employee.
 - An item's site and its employee's site are recorded separately. Moving an employee does not move their equipment. The app lists those items before the move is saved.
-- An item is written off before it is archived. An employee who still has equipment cannot be archived. A site can be archived when nothing and nobody is there.
-- Reports show where equipment and employees were at the end of a chosen day. The Excel file has three sheets: equipment, employees, and the movements of both.
+- Managers and admins can mark equipment as in repair, and later as back from repair, with a date. The item stays at its site and keeps its employee. It can still be moved, and it stays in repair until it is marked back. A repair record is permanent, like a move, and a mistake is fixed with a correction.
+- Equipment can be archived from the warehouse, and not while it is in repair. An employee who still has equipment cannot be archived. A site can be archived when nothing and nobody is there.
+- Older records that wrote equipment off stay in the history. New write-offs are no longer recorded.
+- Reports cover one chosen month. The first table has one row per day and one column per piece of equipment, with the site at the end of that day. A day in repair shows the site and In repair. The second table counts the days each item spent at each site, including the warehouse, and the days it was in repair. A repairs-only view shows the same two tables for equipment that was in repair on at least one day of the month. Employees have the same day-by-site table. The Excel file uses the same layout, with real dates and numbers, and a frozen header row.
 
 ## Roles
 

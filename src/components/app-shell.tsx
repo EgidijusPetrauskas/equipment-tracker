@@ -109,7 +109,7 @@ export function AppShell({
           </div>
           <LogoutButton />
         </header>
-        <main className="flex-1 px-4 py-5 pb-24 md:px-8 md:pb-8">{children}</main>
+        <main className="min-w-0 flex-1 px-4 py-5 pb-24 md:px-8 md:pb-8">{children}</main>
         <nav className="fixed inset-x-0 bottom-0 z-20 border-t bg-background/95 backdrop-blur md:hidden">
           <ul
             className="grid"

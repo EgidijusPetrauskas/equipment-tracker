@@ -214,6 +214,8 @@ export const movements = mysqlTable(
       "move",
       "return",
       "use",
+      "repair",
+      "repair_done",
       "correction",
     ]).notNull(),
     itemId: varchar("item_id", { length: 36 }).references(() => items.id, {
@@ -291,6 +293,10 @@ export const movements = mysqlTable(
     check(
       "movements_use_to_empty",
       sql`${table.type} <> 'use' or ${table.toLocationId} is null`,
+    ),
+    check(
+      "movements_repair_stays_put",
+      sql`${table.type} not in ('repair', 'repair_done') or (${table.itemId} is not null and ${table.fromLocationId} is not null and ${table.toLocationId} = ${table.fromLocationId})`,
     ),
     check(
       "movements_correction_has_original",

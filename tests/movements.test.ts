@@ -15,6 +15,7 @@ import {
   openPool,
   resetDatabase,
   seedBaseRecords,
+  utc,
 } from "./db-fixture";
 import { expectMovementError, item, move, person, place, record } from "./movement-helpers";
 
@@ -141,7 +142,15 @@ describe.each([
     );
   });
 
-  it("reads as ended after its last use, also when that was corrected back and forth", async () => {
+  it("reads as ended after an employee leaves, also when that was corrected back and forth", async () => {
+    if (subject === "equipment") {
+      await place(moved, ids.kaunas, "2026-02-01T08:00:00.000Z");
+      await expectMovementError(
+        record("use", moved, ids.kaunas, null, "2026-02-10T08:00:00.000Z"),
+        "invalid_input",
+      );
+      return;
+    }
     await place(moved, ids.kaunas, "2026-02-01T08:00:00.000Z");
     const ended = await record("use", moved, ids.kaunas, null, "2026-02-10T08:00:00.000Z");
     expect(await getPlacement(subject, id)).toMatchObject({ status: "ended" });
@@ -241,7 +250,7 @@ describe("equipment and the employee who has it", () => {
     });
   });
 
-  it("clears the employee on a return and on a write-off", async () => {
+  it("clears the employee on a return, and keeps them while the item is in repair", async () => {
     await place(hammer, ids.vilnius, "2026-02-01T08:00:00.000Z", { employeeId: ids.jonas });
     const returned = await record(
       "return", hammer, ids.vilnius, ids.warehouse, "2026-02-02T08:00:00.000Z",
@@ -253,14 +262,38 @@ describe("equipment and the employee who has it", () => {
     await move(hammer, ids.warehouse, ids.vilnius, "2026-02-03T08:00:00.000Z", {
       employeeId: ids.jonas,
     });
-    const writtenOff = await record(
-      "use", hammer, ids.vilnius, null, "2026-02-04T08:00:00.000Z",
-      { employeeId: ids.jonas },
+    const sent = await record("repair", hammer, ids.vilnius, ids.vilnius, "2026-02-04T08:00:00.000Z");
+    expect(sent.employeeId).toBe(ids.jonas);
+    expect(await getPlacement("equipment", ids.hammer)).toMatchObject({
+      locationId: ids.vilnius,
+      holderId: ids.jonas,
+      inRepair: true,
+    });
+  });
+
+  it("still reads an old write-off, and can set that item to a site again", async () => {
+    await place(hammer, ids.kaunas, "2026-02-01T08:00:00.000Z");
+    await pool.query(
+      `insert into movements
+        (id, type, item_id, from_location_id, to_location_id, effective_at, recorded_at, recorded_by)
+       values (?, 'use', ?, ?, null, ?, ?, ?)`,
+      [
+        "old-write-off",
+        ids.hammer,
+        ids.kaunas,
+        utc("2026-02-10T08:00:00.000Z"),
+        utc("2026-02-10T08:00:00.000Z"),
+        ids.manager,
+      ],
     );
-    expect(writtenOff.employeeId).toBeNull();
     expect(await getPlacement("equipment", ids.hammer)).toMatchObject({
       status: "ended",
-      holderId: null,
+      locationId: null,
+    });
+    await place(hammer, ids.vilnius, "2026-02-11T08:00:00.000Z");
+    expect(await getPlacement("equipment", ids.hammer)).toMatchObject({
+      status: "placed",
+      locationId: ids.vilnius,
     });
   });
 

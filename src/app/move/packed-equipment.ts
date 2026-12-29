@@ -8,6 +8,7 @@ export type MoveEquipment = {
   status: PlacementStatus;
   placeId: string | null;
   holderId: string | null;
+  inRepair: boolean;
 };
 
 /**
@@ -22,6 +23,7 @@ export type PackedEquipment = [
   status: PlacementStatus,
   place: number,
   holder: number,
+  inRepair: 0 | 1,
 ];
 
 type WithId = { id: string };
@@ -43,6 +45,7 @@ export function packEquipment(
     row.status,
     placeAt.get(row.placeId ?? "") ?? -1,
     employeeAt.get(row.holderId ?? "") ?? -1,
+    row.inRepair ? 1 : 0,
   ]);
 }
 
@@ -51,7 +54,7 @@ export function unpackEquipment(
   places: WithId[],
   employees: WithId[],
 ): MoveEquipment[] {
-  return packed.map(([id, name, inventoryNumber, serialNumber, status, place, holder]) => ({
+  return packed.map(([id, name, inventoryNumber, serialNumber, status, place, holder, inRepair]) => ({
     id,
     name,
     inventoryNumber,
@@ -59,5 +62,6 @@ export function unpackEquipment(
     status,
     placeId: places[place]?.id ?? null,
     holderId: employees[holder]?.id ?? null,
+    inRepair: inRepair === 1,
   }));
 }

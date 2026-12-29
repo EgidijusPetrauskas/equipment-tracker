@@ -3,10 +3,11 @@ import { hashPassword, symmetricEncrypt } from "better-auth/crypto";
 import mysql from "mysql2/promise";
 import { getBetterAuthSecret, getDatabaseUrl } from "../lib/env";
 import { replayLedger } from "../lib/ledger";
+import { replayRepairs } from "../lib/repairs";
 
 type SampleMovement = {
   id: string;
-  type: "receive" | "move" | "return" | "use" | "correction";
+  type: "receive" | "move" | "return" | "use" | "repair" | "repair_done" | "correction";
   itemId: string | null;
   movedEmployeeId: string | null;
   fromLocationId: string | null;
@@ -33,6 +34,9 @@ function assertSampleHolds(movements: SampleMovement[]) {
     const events = movements.filter((row) => subjectOf(row) === subjectId);
     if (replayLedger(events).failure) {
       throw new Error(`The sample movements of ${subjectId} do not fit together.`);
+    }
+    if (events.some((row) => row.itemId) && replayRepairs(events).failure) {
+      throw new Error(`The sample repairs of ${subjectId} do not fit together.`);
     }
   }
 }
@@ -252,8 +256,12 @@ async function main() {
       });
       add("move", { item: ladderId }, warehouseId, kaunasId, "2026-02-20T09:35:00.000Z");
       add("return", { item: grinderId }, vilniusId, warehouseId, "2026-02-25T16:00:00.000Z");
-      add("use", { item: vacuumId }, kaunasId, null, "2026-03-02T13:00:00.000Z", {
-        note: "Motor burned out",
+      add("repair", { item: ladderId }, kaunasId, kaunasId, "2026-02-28T10:00:00.000Z", {
+        note: "Loose rung",
+      });
+      add("repair_done", { item: ladderId }, kaunasId, kaunasId, "2026-03-04T09:00:00.000Z");
+      add("repair", { item: vacuumId }, kaunasId, kaunasId, "2026-03-02T13:00:00.000Z", {
+        note: "Motor needs a service",
       });
       add("move", { employee: aisteId }, kaunasId, vilniusId, "2026-03-05T06:00:00.000Z", {
         note: "The laser level stayed in Kaunas",

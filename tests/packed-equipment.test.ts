@@ -7,15 +7,15 @@ it("gives back the same equipment after packing", () => {
   const equipment: MoveEquipment[] = [
     {
       id: "1", name: "Hammer", inventoryNumber: "EQ-1", serialNumber: "S-1",
-      status: "placed", placeId: "vilnius", holderId: "jonas",
+      status: "placed", placeId: "vilnius", holderId: "jonas", inRepair: true,
     },
     {
       id: "2", name: "Laser", inventoryNumber: "EQ-2", serialNumber: null,
-      status: "placed", placeId: "warehouse", holderId: null,
+      status: "placed", placeId: "warehouse", holderId: null, inRepair: false,
     },
     {
       id: "3", name: "Ladder", inventoryNumber: "EQ-3", serialNumber: null,
-      status: "ended", placeId: null, holderId: null,
+      status: "ended", placeId: null, holderId: null, inRepair: false,
     },
   ];
   expect(

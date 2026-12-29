@@ -57,8 +57,13 @@ function columnsFor(subject: Subject, { hide, detailed }: PlacementListOptions):
   return columns;
 }
 
-function ArchivedBadge({ row }: { row: PlacedRow }) {
-  return row.archived ? <Badge variant="outline">{text.common.archived}</Badge> : null;
+function RowBadges({ row }: { row: PlacedRow }) {
+  return (
+    <>
+      {row.inRepair ? <Badge variant="secondary">{text.records.inRepair}</Badge> : null}
+      {row.archived ? <Badge variant="outline">{text.common.archived}</Badge> : null}
+    </>
+  );
 }
 
 /** Cards on phones, a table on wider screens. The same columns serve equipment and employees. */
@@ -79,7 +84,7 @@ export function PlacementList({
             >
               <span className="flex flex-wrap items-center gap-2 text-base font-medium break-words">
                 {row.name}
-                <ArchivedBadge row={row} />
+                <RowBadges row={row} />
               </span>
               {row.inventoryNumber ? (
                 <span className="text-muted-foreground">{row.inventoryNumber}</span>
@@ -123,7 +128,7 @@ export function PlacementList({
                     >
                       {row.name}
                     </Link>
-                    <ArchivedBadge row={row} />
+                    <RowBadges row={row} />
                   </span>
                 </TableCell>
                 {columns.map((column) => (

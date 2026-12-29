@@ -1,26 +1,25 @@
-import { getAppTimezone } from "@/lib/env";
 import { firstValue, recordsHref } from "@/lib/paging";
+import { isMonth, thisMonth } from "@/lib/month-report";
 import { text } from "@/lib/text";
-import { isCalendarDay } from "@/lib/timezone";
 
-export const REPORT_PAGE_SIZE = 25;
+export const REPORT_COLUMN_PAGE_SIZE = 12;
+export const REPORT_ROW_PAGE_SIZE = 25;
+
+export const REPORT_VIEWS = ["equipment", "repairs", "employees"] as const;
+export type ReportView = (typeof REPORT_VIEWS)[number];
 
 export type ReportQuery = {
-  date: string;
-  from: string;
-  to: string;
+  month: string;
   locationId: string | null;
-  employeeId: string | null;
-  search: string;
+  equipment: string;
+  view: ReportView;
 };
 
 export type ReportQueryInput = {
-  date?: string | string[];
-  from?: string | string[];
-  to?: string | string[];
+  month?: string | string[];
   location?: string | string[];
-  employee?: string | string[];
-  q?: string | string[];
+  equipment?: string | string[];
+  view?: string | string[];
 };
 
 export class ReportQueryError extends Error {
@@ -30,97 +29,61 @@ export class ReportQueryError extends Error {
   }
 }
 
-const ID_PATTERN = /^[A-Za-z0-9_-]{1,36}$/;
 const SEARCH_MAX = 100;
 const words = text.reports;
-
-/** Today's calendar day in APP_TIMEZONE, as YYYY-MM-DD. */
-export function todayInAppTimezone(now = new Date(), timeZone = getAppTimezone()): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now);
-}
-
-function parseDay(value: string, label: string, fallback: string): string {
-  const trimmed = value.trim();
-  if (!trimmed) return fallback;
-  if (!isCalendarDay(trimmed)) {
-    throw new ReportQueryError(words.badDate(label));
-  }
-  return trimmed;
-}
 
 function parseId(value: string, label: string): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
-  if (!ID_PATTERN.test(trimmed)) {
+  if (!/^[A-Za-z0-9_-]{1,36}$/.test(trimmed)) {
     throw new ReportQueryError(words.badChoice(label));
   }
   return trimmed;
 }
 
-function parseSearch(value: string): string {
+function parseView(value: string): ReportView {
   const trimmed = value.trim();
-  if (trimmed.length > SEARCH_MAX) {
-    throw new ReportQueryError(words.searchTooLong(SEARCH_MAX));
-  }
-  return trimmed;
+  if (!trimmed) return "equipment";
+  if ((REPORT_VIEWS as readonly string[]).includes(trimmed)) return trimmed as ReportView;
+  throw new ReportQueryError(words.badChoice(words.labels.view));
 }
 
-export function parseReportQuery(
-  input: ReportQueryInput,
-  now = new Date(),
-): ReportQuery {
-  const today = todayInAppTimezone(now);
-  const date = parseDay(firstValue(input.date), words.labels.date, today);
-  const from = parseDay(firstValue(input.from), words.labels.periodStart, date);
-  const to = parseDay(firstValue(input.to), words.labels.periodEnd, date);
-  if (from > to) {
-    throw new ReportQueryError(words.periodOrder);
+export function parseReportQuery(input: ReportQueryInput, now = new Date()): ReportQuery {
+  const month = firstValue(input.month).trim() || thisMonth(now);
+  if (!isMonth(month)) throw new ReportQueryError(words.badMonth);
+  const equipment = firstValue(input.equipment).trim();
+  if (equipment.length > SEARCH_MAX) {
+    throw new ReportQueryError(words.searchTooLong(SEARCH_MAX));
   }
-
   return {
-    date,
-    from,
-    to,
+    month,
     locationId: parseId(firstValue(input.location), words.labels.location),
-    employeeId: parseId(firstValue(input.employee), words.labels.employee),
-    search: parseSearch(firstValue(input.q)),
+    equipment,
+    view: parseView(firstValue(input.view)),
   };
 }
 
-export function reportQueryFromSearchParams(
-  searchParams: URLSearchParams,
-): ReportQueryInput {
+export function reportQueryFromSearchParams(searchParams: URLSearchParams): ReportQueryInput {
   return {
-    date: searchParams.get("date") ?? undefined,
-    from: searchParams.get("from") ?? undefined,
-    to: searchParams.get("to") ?? undefined,
+    month: searchParams.get("month") ?? undefined,
     location: searchParams.get("location") ?? undefined,
-    employee: searchParams.get("employee") ?? undefined,
-    q: searchParams.get("q") ?? undefined,
+    equipment: searchParams.get("equipment") ?? undefined,
+    view: searchParams.get("view") ?? undefined,
   };
 }
 
 export function reportSearchParams(query: ReportQuery): URLSearchParams {
   const params = new URLSearchParams();
-  params.set("date", query.date);
-  params.set("from", query.from);
-  params.set("to", query.to);
+  params.set("month", query.month);
   if (query.locationId) params.set("location", query.locationId);
-  if (query.employeeId) params.set("employee", query.employeeId);
-  if (query.search) params.set("q", query.search);
+  if (query.equipment) params.set("equipment", query.equipment);
+  if (query.view !== "equipment") params.set("view", query.view);
   return params;
 }
 
-/** Each section of the report has its own page. */
 export type ReportPages = {
-  equipmentPage: number;
-  employeesPage: number;
-  movementsPage: number;
+  columnsPage: number;
+  rowsPage: number;
 };
 
 export function reportsPageHref(query: ReportQuery, pages?: Partial<ReportPages>): string {
@@ -135,5 +98,6 @@ export function reportsExportHref(query: ReportQuery): string {
 }
 
 export function exportFileName(query: ReportQuery): string {
-  return `equipment-and-employees-${query.date}-movements-${query.from}-to-${query.to}.xlsx`;
+  const kind = query.view === "repairs" ? "repairs" : query.view === "employees" ? "employees" : "month";
+  return `equipment-${kind}-${query.month}.xlsx`;
 }

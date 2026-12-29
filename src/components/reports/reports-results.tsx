@@ -1,127 +1,143 @@
 import Link from "next/link";
 import type { ReportPageData } from "@/app/reports/data";
-import { reportsPageHref, type ReportPages, type ReportQuery } from "@/app/reports/params";
-import { ListPager } from "@/components/records/list-pager";
+import { reportsPageHref, type ReportQuery } from "@/app/reports/params";
 import { RecordsEmpty } from "@/components/records/page-states";
-import { PlacementList } from "@/components/records/placement-list";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { formatDateTime, movementTypeLabel, routeLabel } from "@/lib/format";
+import { buttonVariants } from "@/components/ui/button";
+import { formatMonth, cellLabel, type MonthReport } from "@/lib/month-report";
 import type { PageResult } from "@/lib/paging";
-import type { MovementRow } from "@/lib/placements";
-import { subjectHref } from "@/lib/subjects";
 import { text } from "@/lib/text";
+import { cn } from "@/lib/utils";
 
 const words = text.reports;
 
-function ReportSection({
-  title,
-  intro,
-  emptyTitle,
+function Pager({
   result,
   hrefFor,
-  children,
+  label,
 }: {
-  title: string;
-  intro: string;
-  emptyTitle: string;
   result: PageResult<unknown>;
   hrefFor: (page: number) => string;
-  children: React.ReactNode;
+  label: (page: number, pages: number, total: number) => string;
 }) {
+  if (result.pageCount <= 1) return null;
   return (
-    <section className="flex flex-col gap-3">
-      <div>
-        <h2 className="font-heading text-lg font-semibold">{title}</h2>
-        <p className="text-sm text-muted-foreground">{intro}</p>
-      </div>
-      {result.total === 0 ? (
-        <RecordsEmpty title={emptyTitle} description={words.emptyText} />
-      ) : (
-        children
-      )}
-      <ListPager result={result} hrefFor={hrefFor} />
-    </section>
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <p className="text-muted-foreground">
+        {label(result.page, result.pageCount, result.total)}
+      </p>
+      {result.page > 1 ? (
+        <Link href={hrefFor(result.page - 1)} className={cn(buttonVariants({ variant: "outline" }), "h-10")}>
+          {text.common.back}
+        </Link>
+      ) : null}
+      {result.page < result.pageCount ? (
+        <Link href={hrefFor(result.page + 1)} className={cn(buttonVariants({ variant: "outline" }), "h-10")}>
+          {text.common.next}
+        </Link>
+      ) : null}
+    </div>
   );
 }
 
-function movedName(row: MovementRow): string {
-  return row.inventoryNumber ? `${row.inventoryNumber} ${row.subjectName}` : row.subjectName;
+function ScrollTable({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="max-w-full overflow-x-auto rounded-xl border">
+      <table className="w-max min-w-full border-separate border-spacing-0 text-sm">{children}</table>
+    </div>
+  );
 }
 
-function MovementTable({ rows }: { rows: MovementRow[] }) {
+const sticky = "sticky left-0 z-10 border-r bg-background";
+
+function DaysTable({
+  report,
+  columns,
+}: {
+  report: MonthReport;
+  columns: { id: string; label: string }[];
+}) {
+  const indexOf = new Map(report.subjects.map((subject, index) => [subject.id, index]));
   return (
-    <>
-      <ul className="flex flex-col gap-2 md:hidden">
-        {rows.map((row) => (
-          <li key={row.id}>
-            <Link
-              href={subjectHref(row.subject, row.subjectId)}
-              className="flex flex-col gap-1 rounded-xl border bg-card px-4 py-3 text-sm hover:bg-muted"
-            >
-              <span className="text-base font-medium break-words">{movedName(row)}</span>
-              <span className="break-words">
-                {movementTypeLabel(row.subject, row.type)}: {routeLabel(row)}
-              </span>
-              {row.employeeName ? (
-                <span>
-                  <span className="text-muted-foreground">{words.employee}: </span>
-                  {row.employeeName}
-                </span>
-              ) : null}
-              <span className="text-muted-foreground">
-                {words.happened}: {formatDateTime(row.effectiveAt)}
-              </span>
-              <span className="text-muted-foreground">
-                {words.entered}: {formatDateTime(row.recordedAt)}
-              </span>
-              {row.note ? <span className="break-words">{row.note}</span> : null}
-            </Link>
-          </li>
+    <ScrollTable>
+      <thead>
+        <tr className="border-b">
+          <th className={cn(sticky, "px-3 py-2 text-left font-medium")}>{words.day}</th>
+          {columns.map((column) => (
+            <th key={column.id} className="px-3 py-2 text-left font-medium whitespace-nowrap">
+              {column.label}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {report.days.map((day, dayIndex) => (
+          <tr key={day} className="border-b last:border-0">
+            <th className={cn(sticky, "px-3 py-2 text-left font-medium whitespace-nowrap")}>
+              {day}
+            </th>
+            {columns.map((column) => {
+              const cell = report.cells[dayIndex]?.[indexOf.get(column.id) ?? -1] ?? null;
+              return (
+                <td key={column.id} className="px-3 py-2 whitespace-nowrap">
+                  {cellLabel(cell)}
+                </td>
+              );
+            })}
+          </tr>
         ))}
-      </ul>
-      <div className="hidden md:block">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{words.type}</TableHead>
-              <TableHead>{words.what}</TableHead>
-              <TableHead>{words.route}</TableHead>
-              <TableHead>{words.employee}</TableHead>
-              <TableHead>{words.happened}</TableHead>
-              <TableHead>{words.entered}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row) => (
-              <TableRow key={row.id}>
-                <TableCell>{movementTypeLabel(row.subject, row.type)}</TableCell>
-                <TableCell className="whitespace-normal">
-                  <Link
-                    href={subjectHref(row.subject, row.subjectId)}
-                    className="font-medium underline-offset-4 hover:underline"
-                  >
-                    {movedName(row)}
-                  </Link>
-                </TableCell>
-                <TableCell className="whitespace-normal">{routeLabel(row)}</TableCell>
-                <TableCell className="whitespace-normal">
-                  {row.employeeName ?? text.common.none}
-                </TableCell>
-                <TableCell>{formatDateTime(row.effectiveAt)}</TableCell>
-                <TableCell>{formatDateTime(row.recordedAt)}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-    </>
+      </tbody>
+    </ScrollTable>
+  );
+}
+
+function CountsTable({
+  report,
+  rows,
+  withRepair,
+}: {
+  report: MonthReport;
+  rows: { id: string; label: string }[];
+  withRepair: boolean;
+}) {
+  const indexOf = new Map(report.subjects.map((subject, index) => [subject.id, index]));
+  return (
+    <ScrollTable>
+      <thead>
+        <tr className="border-b">
+          <th className={cn(sticky, "px-3 py-2 text-left font-medium")}>
+            {text.excel.equipmentColumn}
+          </th>
+          {report.sites.map((site) => (
+            <th key={site.id} className="px-3 py-2 text-left font-medium whitespace-nowrap">
+              {site.name}
+            </th>
+          ))}
+          {withRepair ? (
+            <th className="px-3 py-2 text-left font-medium whitespace-nowrap">{words.repairDays}</th>
+          ) : null}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => {
+          const index = indexOf.get(row.id) ?? -1;
+          return (
+            <tr key={row.id} className="border-b last:border-0">
+              <th className={cn(sticky, "px-3 py-2 text-left font-medium whitespace-nowrap")}>
+                {row.label}
+              </th>
+              {report.sites.map((site, siteIndex) => (
+                <td key={site.id} className="px-3 py-2">
+                  {report.siteDays[index]?.[siteIndex] ?? 0}
+                </td>
+              ))}
+              {withRepair ? (
+                <td className="px-3 py-2">{report.repairDays[index] ?? 0}</td>
+              ) : null}
+            </tr>
+          );
+        })}
+      </tbody>
+    </ScrollTable>
   );
 }
 
@@ -132,44 +148,59 @@ export function ReportsResults({
   query: ReportQuery;
   data: ReportPageData;
 }) {
-  const { equipment, employees, movements } = data;
-  const hrefWith = (key: keyof ReportPages) => (page: number) =>
+  const { report, columns, rows } = data;
+  const month = formatMonth(query.month);
+  const employees = query.view === "employees";
+  const emptyTitle =
+    query.view === "repairs"
+      ? words.noRepairsTitle
+      : employees
+        ? words.noEmployeesTitle
+        : words.noEquipmentTitle;
+  const href = (patch: { columnsPage?: number; rowsPage?: number }) =>
     reportsPageHref(query, {
-      equipmentPage: equipment.page,
-      employeesPage: employees.page,
-      movementsPage: movements.page,
-      [key]: page,
+      columnsPage: columns.page,
+      rowsPage: rows.page,
+      ...patch,
     });
 
+  if (report.subjects.length === 0) {
+    return <RecordsEmpty title={emptyTitle} description={words.emptyText} />;
+  }
+
   return (
-    <div className="flex flex-col gap-8">
-      <ReportSection
-        title={words.equipmentOn(query.date)}
-        intro={words.equipmentText}
-        emptyTitle={words.noEquipmentTitle}
-        result={equipment}
-        hrefFor={hrefWith("equipmentPage")}
-      >
-        <PlacementList subject="equipment" rows={equipment.rows} detailed />
-      </ReportSection>
-      <ReportSection
-        title={words.employeesOn(query.date)}
-        intro={words.employeesText}
-        emptyTitle={words.noEmployeesTitle}
-        result={employees}
-        hrefFor={hrefWith("employeesPage")}
-      >
-        <PlacementList subject="employee" rows={employees.rows} detailed />
-      </ReportSection>
-      <ReportSection
-        title={words.movementsBetween(query.from, query.to)}
-        intro={words.movementsText}
-        emptyTitle={words.noMovementsTitle}
-        result={movements}
-        hrefFor={hrefWith("movementsPage")}
-      >
-        <MovementTable rows={movements.rows} />
-      </ReportSection>
+    <div className="flex min-w-0 flex-col gap-8">
+      <section className="flex min-w-0 flex-col gap-3">
+        <div>
+          <h2 className="font-heading text-lg font-semibold">
+            {employees ? words.daysEmployeeTitle(month) : words.daysTitle(month)}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {employees ? words.daysEmployeeText : words.daysText}
+          </p>
+        </div>
+        <DaysTable report={report} columns={columns.rows} />
+        <Pager
+          result={columns}
+          hrefFor={(page) => href({ columnsPage: page })}
+          label={words.columnsPager}
+        />
+      </section>
+
+      {employees ? null : (
+        <section className="flex min-w-0 flex-col gap-3">
+          <div>
+            <h2 className="font-heading text-lg font-semibold">{words.countsTitle(month)}</h2>
+            <p className="text-sm text-muted-foreground">{words.countsText}</p>
+          </div>
+          <CountsTable report={report} rows={rows.rows} withRepair />
+          <Pager
+            result={rows}
+            hrefFor={(page) => href({ rowsPage: page })}
+            label={words.rowsPager}
+          />
+        </section>
+      )}
     </div>
   );
 }
