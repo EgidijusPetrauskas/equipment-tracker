@@ -6,13 +6,20 @@ import { employees, items, locations, movements } from "@/db/schema";
 import { logActivity } from "@/lib/activity";
 import {
   getCurrentLocations,
-  getEmployeeHistory,
-  getItemHistory,
-  getSiteHistory,
   type LocationBalance,
   type MovementHistoryRow,
 } from "@/lib/balances";
 import { getAppTimezone } from "@/lib/env";
+import { type PageResult } from "@/lib/paging";
+import {
+  pageBalances,
+  pageEmployeeHistory,
+  pageEmployeeRows,
+  pageEquipmentRows,
+  pageItemHistory,
+  pageSiteHistory,
+  pageSiteRows,
+} from "@/lib/record-pages";
 import {
   correct,
   MovementError,
@@ -72,25 +79,34 @@ export type EmployeeListRow = {
   heldItemCount: number;
 };
 
-export type EquipmentDetail = {
+export type EquipmentRecord = {
   item: typeof items.$inferSelect;
   locations: LocationBalance[];
-  history: MovementHistoryRow[];
   hasHistory: boolean;
 };
 
-export type SiteDetail = {
+export type EquipmentDetail = EquipmentRecord & {
+  history: PageResult<MovementHistoryRow>;
+};
+
+export type SiteRecord = {
   location: typeof locations.$inferSelect;
-  contents: LocationBalance[];
-  history: MovementHistoryRow[];
   hasHistory: boolean;
 };
 
-export type EmployeeDetail = {
+export type SiteDetail = SiteRecord & {
+  contents: PageResult<LocationBalance>;
+  history: PageResult<MovementHistoryRow>;
+};
+
+export type EmployeeRecord = {
   employee: typeof employees.$inferSelect;
-  holdings: LocationBalance[];
-  history: MovementHistoryRow[];
   hasHistory: boolean;
+};
+
+export type EmployeeDetail = EmployeeRecord & {
+  holdings: PageResult<LocationBalance>;
+  history: PageResult<MovementHistoryRow>;
 };
 
 export type ReceiveFields = {
@@ -319,16 +335,6 @@ export function toDateTimeLocalValue(
   return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}T${pad(parts.hour)}:${pad(parts.minute)}`;
 }
 
-function matchesSearch(haystack: Array<string | null | undefined>, search: string) {
-  const needle = search.trim().toLowerCase();
-  if (!needle) return true;
-  return haystack
-    .map((value) => value ?? "")
-    .join(" ")
-    .toLowerCase()
-    .includes(needle);
-}
-
 async function itemHasHistory(itemId: string): Promise<boolean> {
   const [row] = await db
     .select({ id: movements.id })
@@ -366,13 +372,18 @@ export async function listEquipment(filters: {
   search?: string;
   kind?: ItemKind | "all";
   archived?: boolean;
-}): Promise<EquipmentListRow[]> {
-  const archived = Boolean(filters.archived);
-  const itemRows = await db.select().from(items);
-  const balances = await getCurrentLocations({
-    includeArchivedItems: true,
-    includeArchivedLocations: true,
-  });
+  page?: number;
+}): Promise<PageResult<EquipmentListRow>> {
+  const page = await pageEquipmentRows(filters);
+  const itemIds = page.rows.map((item) => item.id);
+  const balances =
+    itemIds.length === 0
+      ? []
+      : await getCurrentLocations({
+          itemIds,
+          includeArchivedItems: true,
+          includeArchivedLocations: true,
+        });
   const byItem = new Map<string, LocationBalance[]>();
   for (const row of balances) {
     const list = byItem.get(row.itemId) ?? [];
@@ -380,66 +391,67 @@ export async function listEquipment(filters: {
     byItem.set(row.itemId, list);
   }
 
-  return itemRows
-    .filter((item) => item.archived === archived)
-    .filter((item) =>
-      filters.kind && filters.kind !== "all" ? item.kind === filters.kind : true,
-    )
-    .filter((item) =>
-      matchesSearch(
-        [item.inventoryNumber, item.name, item.serialNumber],
-        filters.search ?? "",
-      ),
-    )
-    .map((item) => {
+  return {
+    ...page,
+    rows: page.rows.map((item) => {
       const locationsForItem = byItem.get(item.id) ?? [];
       return {
-        id: item.id,
-        kind: item.kind,
-        inventoryNumber: item.inventoryNumber,
-        name: item.name,
-        serialNumber: item.serialNumber,
-        unit: item.unit,
-        purchaseValue: item.purchaseValue,
-        archived: item.archived,
+        ...item,
         locations: locationsForItem,
         totalQuantity: totalQuantity(locationsForItem),
       };
-    })
-    .sort((a, b) => a.inventoryNumber.localeCompare(b.inventoryNumber));
+    }),
+  };
 }
 
-export async function getEquipmentDetail(
+export async function getEquipmentRecord(
   itemId: string,
-): Promise<EquipmentDetail | null> {
+): Promise<EquipmentRecord | null> {
   const [item] = await db.select().from(items).where(eq(items.id, itemId)).limit(1);
   if (!item) return null;
-  const [locationsForItem, history] = await Promise.all([
+  const [locationsForItem, hasHistory] = await Promise.all([
     getCurrentLocations({
       itemIds: [itemId],
       includeArchivedItems: true,
       includeArchivedLocations: true,
     }),
-    getItemHistory(itemId),
+    itemHasHistory(itemId),
   ]);
   return {
     item,
     locations: locationsForItem,
+    hasHistory,
+  };
+}
+
+export async function getEquipmentDetail(
+  itemId: string,
+  options?: { historyPage?: number },
+): Promise<EquipmentDetail | null> {
+  const record = await getEquipmentRecord(itemId);
+  if (!record) return null;
+  const history = await pageItemHistory(itemId, options?.historyPage ?? 1);
+  return {
+    ...record,
     history,
-    hasHistory: history.length > 0,
   };
 }
 
 export async function listSites(filters: {
   search?: string;
   archived?: boolean;
-}): Promise<SiteListRow[]> {
-  const archived = Boolean(filters.archived);
-  const locationRows = await db.select().from(locations);
-  const balances = await getCurrentLocations({
-    includeArchivedItems: true,
-    includeArchivedLocations: true,
-  });
+  page?: number;
+}): Promise<PageResult<SiteListRow>> {
+  const page = await pageSiteRows(filters);
+  const locationIds = page.rows.map((location) => location.id);
+  const balances =
+    locationIds.length === 0
+      ? []
+      : await getCurrentLocations({
+          locationIds,
+          includeArchivedItems: true,
+          includeArchivedLocations: true,
+        });
   const byLocation = new Map<string, LocationBalance[]>();
   for (const row of balances) {
     const list = byLocation.get(row.locationId) ?? [];
@@ -447,105 +459,118 @@ export async function listSites(filters: {
     byLocation.set(row.locationId, list);
   }
 
-  return locationRows
-    .filter((location) => location.archived === archived)
-    .filter((location) =>
-      matchesSearch([location.name, location.address, location.kind], filters.search ?? ""),
-    )
-    .map((location) => {
+  return {
+    ...page,
+    rows: page.rows.map((location) => {
       const contents = byLocation.get(location.id) ?? [];
       return {
-        id: location.id,
-        kind: location.kind,
-        name: location.name,
-        address: location.address,
-        archived: location.archived,
+        ...location,
         itemCount: contents.length,
         totalQuantity: totalQuantity(contents),
       };
-    })
-    .sort((a, b) => {
-      if (a.kind !== b.kind) return a.kind === "warehouse" ? -1 : 1;
-      return a.name.localeCompare(b.name);
-    });
+    }),
+  };
 }
 
-export async function getSiteDetail(locationId: string): Promise<SiteDetail | null> {
+export async function getSiteRecord(
+  locationId: string,
+): Promise<SiteRecord | null> {
   const [location] = await db
     .select()
     .from(locations)
     .where(eq(locations.id, locationId))
     .limit(1);
   if (!location) return null;
+  return {
+    location,
+    hasHistory: await locationHasHistory(locationId),
+  };
+}
+
+export async function getSiteDetail(
+  locationId: string,
+  options?: { historyPage?: number; contentsPage?: number },
+): Promise<SiteDetail | null> {
+  const record = await getSiteRecord(locationId);
+  if (!record) return null;
   const [contents, history] = await Promise.all([
     getCurrentLocations({
       locationIds: [locationId],
       includeArchivedItems: true,
       includeArchivedLocations: true,
     }),
-    getSiteHistory(locationId),
+    pageSiteHistory(locationId, options?.historyPage ?? 1),
   ]);
   return {
-    location,
-    contents,
+    ...record,
+    contents: pageBalances(contents, options?.contentsPage ?? 1),
     history,
-    hasHistory: history.length > 0 || (await locationHasHistory(locationId)),
   };
 }
 
 export async function listEmployees(filters: {
   search?: string;
   archived?: boolean;
-}): Promise<EmployeeListRow[]> {
-  const archived = Boolean(filters.archived);
-  const employeeRows = await db.select().from(employees);
-  const balances = await getCurrentLocations({
-    includeArchivedItems: true,
-    includeArchivedLocations: true,
-  });
+  page?: number;
+}): Promise<PageResult<EmployeeListRow>> {
+  const page = await pageEmployeeRows(filters);
+  const employeeIds = page.rows.map((employee) => employee.id);
+  const balances =
+    employeeIds.length === 0
+      ? []
+      : await getCurrentLocations({
+          employeeIds,
+          includeArchivedItems: true,
+          includeArchivedLocations: true,
+        });
   const held = new Map<string, number>();
   for (const row of balances) {
     if (!row.employeeId) continue;
     held.set(row.employeeId, (held.get(row.employeeId) ?? 0) + 1);
   }
 
-  return employeeRows
-    .filter((employee) => employee.archived === archived)
-    .filter((employee) =>
-      matchesSearch([employee.name, employee.phone], filters.search ?? ""),
-    )
-    .map((employee) => ({
-      id: employee.id,
-      name: employee.name,
-      phone: employee.phone,
-      archived: employee.archived,
+  return {
+    ...page,
+    rows: page.rows.map((employee) => ({
+      ...employee,
       heldItemCount: held.get(employee.id) ?? 0,
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    })),
+  };
 }
 
-export async function getEmployeeDetail(
+export async function getEmployeeRecord(
   employeeId: string,
-): Promise<EmployeeDetail | null> {
+): Promise<EmployeeRecord | null> {
   const [employee] = await db
     .select()
     .from(employees)
     .where(eq(employees.id, employeeId))
     .limit(1);
   if (!employee) return null;
+  return {
+    employee,
+    hasHistory: await employeeHasHistory(employeeId),
+  };
+}
+
+export async function getEmployeeDetail(
+  employeeId: string,
+  options?: { historyPage?: number; holdingsPage?: number },
+): Promise<EmployeeDetail | null> {
+  const record = await getEmployeeRecord(employeeId);
+  if (!record) return null;
   const [holdings, history] = await Promise.all([
     getCurrentLocations({
       employeeIds: [employeeId],
       includeArchivedItems: true,
       includeArchivedLocations: true,
     }),
-    getEmployeeHistory(employeeId),
+    pageEmployeeHistory(employeeId, options?.historyPage ?? 1),
   ]);
   return {
-    employee,
-    holdings,
+    ...record,
+    holdings: pageBalances(holdings, options?.holdingsPage ?? 1),
     history,
-    hasHistory: history.length > 0,
   };
 }
 
