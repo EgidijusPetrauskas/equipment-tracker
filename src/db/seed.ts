@@ -64,7 +64,7 @@ async function main() {
     const accountantId = "22222222-2222-4222-8222-222222222222";
     const sampleAdminId = "33333333-3333-4333-8333-333333333333";
     const pendingId = "44444444-4444-4444-8444-444444444444";
-    const warehouseId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    let warehouseId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     const vilniusId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
     const kaunasId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
     const jonasId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
@@ -154,13 +154,30 @@ async function main() {
         ],
       );
 
+      const [warehouseRows] = await connection.query<mysql.RowDataPacket[]>(
+        "select id from locations where kind = 'warehouse' and archived = 0 limit 1",
+      );
+      if (warehouseRows[0]?.id) {
+        warehouseId = String(warehouseRows[0].id);
+        await connection.query(
+          `update locations
+           set name = 'Main warehouse', address = 'Sandeliu g. 4, Vilnius', updated_at = ?
+           where id = ?`,
+          [now, warehouseId],
+        );
+      } else {
+        await connection.query(
+          `insert into locations (id, kind, name, address, archived, created_at, updated_at)
+           values (?, 'warehouse', 'Main warehouse', 'Sandeliu g. 4, Vilnius', 0, ?, ?)`,
+          [warehouseId, now, now],
+        );
+      }
       await connection.query(
         `insert into locations (id, kind, name, address, archived, created_at, updated_at)
          values
-          (?, 'warehouse', 'Main warehouse', 'Sandeliu g. 4, Vilnius', 0, ?, ?),
           (?, 'site', 'Vilnius office renovation', 'Gedimino pr. 12, Vilnius', 0, ?, ?),
           (?, 'site', 'Kaunas fit-out', 'Laisves al. 20, Kaunas', 0, ?, ?)`,
-        [warehouseId, now, now, vilniusId, now, now, kaunasId, now, now],
+        [vilniusId, now, now, kaunasId, now, now],
       );
 
       await connection.query(

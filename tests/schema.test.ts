@@ -75,6 +75,16 @@ describe("schema on MariaDB", () => {
     ).rejects.toThrow();
   });
 
+  it("creates one default warehouse on an empty database", async () => {
+    const [rows] = await pool.query<mysql.RowDataPacket[]>(
+      "select id, kind, name, archived from locations",
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.kind).toBe("warehouse");
+    expect(rows[0]?.name).toBe("Warehouse");
+    expect(Boolean(rows[0]?.archived)).toBe(false);
+  });
+
   it("locks an item with FOR UPDATE", async () => {
     const connection = await pool.getConnection();
     try {

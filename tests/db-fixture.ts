@@ -69,13 +69,32 @@ export async function seedBaseRecords(pool: mysql.Pool) {
      values (?, 'Ruta Manager', 'manager@example.local', 1, ?, ?, 'manager', 0, 0, 0)`,
     [ids.manager, now, now],
   );
+  const [warehouseRows] = await pool.query<mysql.RowDataPacket[]>(
+    "select id from locations where kind = 'warehouse' and archived = 0 limit 1",
+  );
+  if (warehouseRows[0]?.id) {
+    if (warehouseRows[0].id !== ids.warehouse) {
+      throw new Error(
+        `Expected the default warehouse id ${ids.warehouse}, found ${warehouseRows[0].id}.`,
+      );
+    }
+    await pool.query(
+      "update locations set name = 'Main warehouse', address = null, updated_at = ? where id = ?",
+      [now, ids.warehouse],
+    );
+  } else {
+    await pool.query(
+      `insert into locations (id, kind, name, address, archived, created_at, updated_at)
+       values (?, 'warehouse', 'Main warehouse', null, 0, ?, ?)`,
+      [ids.warehouse, now, now],
+    );
+  }
   await pool.query(
     `insert into locations (id, kind, name, address, archived, created_at, updated_at)
      values
-      (?, 'warehouse', 'Main warehouse', null, 0, ?, ?),
       (?, 'site', 'Vilnius office renovation', null, 0, ?, ?),
       (?, 'site', 'Kaunas fit-out', null, 0, ?, ?)`,
-    [ids.warehouse, now, now, ids.vilnius, now, now, ids.kaunas, now, now],
+    [ids.vilnius, now, now, ids.kaunas, now, now],
   );
   await pool.query(
     `insert into employees (id, name, phone, archived, created_at, updated_at)
