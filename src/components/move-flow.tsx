@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import { recordHandover } from "@/app/move/actions";
 import type { MoveCatalog } from "@/app/move/catalog";
 import { formatDateTimeLocal } from "@/app/move/datetime";
+import { unpackEquipment } from "@/app/move/packed-equipment";
 import { SearchPicker } from "@/components/search-picker";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -80,7 +81,11 @@ export function MoveFlow({
   initialId?: string;
   initialType?: RecordedType;
 }) {
-  const { subject, places, employees, equipment } = catalog;
+  const { subject, places, employees } = catalog;
+  const equipment = useMemo(
+    () => unpackEquipment(catalog.equipment, catalog.places, catalog.employees),
+    [catalog],
+  );
 
   const movables = useMemo<Movable[]>(() => {
     const placeById = new Map(places.map((place) => [place.id, place]));

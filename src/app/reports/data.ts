@@ -142,7 +142,7 @@ export function loadReportPlacements(
 /** Reads in batches, so a long period does not have to fit in memory. */
 export async function* iterateReportMovements(
   query: ReportQuery,
-  batchSize = 2000,
+  batchSize = 500,
 ): AsyncGenerator<MovementRow[]> {
   const filters = movementFilters(query);
   let cursor: MovementCursor | undefined;
