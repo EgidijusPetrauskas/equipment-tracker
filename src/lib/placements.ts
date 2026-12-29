@@ -343,14 +343,53 @@ const SUBJECT_JOINS = `
   LEFT JOIN employees moved ON moved.id = m.moved_employee_id
 `;
 
-const MOVEMENT_FROM = `
-  FROM movements m
+const NAME_JOINS = `
   ${SUBJECT_JOINS}
   LEFT JOIN locations fl ON fl.id = m.from_location_id
   LEFT JOIN locations tl ON tl.id = m.to_location_id
   LEFT JOIN employees e ON e.id = m.employee_id
   LEFT JOIN \`user\` u ON u.id = m.recorded_by
 `;
+
+const OLDEST_FIRST = "ORDER BY m.effective_at ASC, m.recorded_at ASC, m.id ASC";
+const NEWEST_FIRST = "ORDER BY m.effective_at DESC, m.recorded_at DESC, m.id DESC";
+
+type MovementQuery = {
+  clauses?: string[];
+  params?: SqlValue[];
+  order: string;
+  limit?: number;
+  offset?: number;
+  /** Needed when a clause uses names from `SUBJECT_JOINS`. */
+  joins?: string;
+};
+
+/**
+ * Picks the movements first and looks up names only for those. In one flat query, MySQL 8
+ * reads a very small users or sites table in a way that loses the index order, and then
+ * it joins and sorts every movement of the period for each page.
+ */
+async function readMovements(query: MovementQuery): Promise<MovementRow[]> {
+  const where = query.clauses?.length ? `WHERE ${query.clauses.join(" AND ")}` : "";
+  const params = [...(query.params ?? [])];
+  if (query.limit !== undefined) params.push(query.limit, query.offset ?? 0);
+  const rows = await queryRows(
+    `${MOVEMENT_SELECT}
+     FROM (
+       SELECT m.id FROM movements m ${query.joins ?? ""} ${where}
+       ${query.order} ${query.limit === undefined ? "" : "LIMIT ? OFFSET ?"}
+     ) picked
+     INNER JOIN movements m ON m.id = picked.id
+     ${NAME_JOINS}
+     ${query.order}`,
+    params,
+  );
+  return rows.map(toMovementRow);
+}
+
+function searchJoins(filters: MovementFilters): string {
+  return filters.search?.trim() ? SUBJECT_JOINS : "";
+}
 
 function toMovementRow(row: RowDataPacket): MovementRow {
   return {
@@ -411,56 +450,48 @@ export async function listMovements(
   const clauses = movementWhere(filters, params);
   if (page?.cursor) {
     const { effectiveAt, recordedAt, id } = page.cursor;
-    clauses.push(`(
+    // The plain lower bound lets both databases start reading the index at the cursor.
+    clauses.push(`m.effective_at >= ? AND (
       m.effective_at > ?
       OR (m.effective_at = ? AND m.recorded_at > ?)
       OR (m.effective_at = ? AND m.recorded_at = ? AND m.id > ?)
     )`);
-    params.push(effectiveAt, effectiveAt, recordedAt, effectiveAt, recordedAt, id);
+    params.push(effectiveAt, effectiveAt, effectiveAt, recordedAt, effectiveAt, recordedAt, id);
   }
-  const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
-  if (page) params.push(page.limit, page.offset ?? 0);
-  const rows = await queryRows(
-    `${MOVEMENT_SELECT} ${MOVEMENT_FROM} ${where}
-     ORDER BY m.effective_at ASC, m.recorded_at ASC, m.id ASC
-     ${page ? "LIMIT ? OFFSET ?" : ""}`,
+  return readMovements({
+    clauses,
     params,
-  );
-  return rows.map(toMovementRow);
+    order: OLDEST_FIRST,
+    limit: page?.limit,
+    offset: page?.offset,
+    joins: searchJoins(filters),
+  });
 }
 
 export async function countMovements(filters: MovementFilters = {}): Promise<number> {
   const params: SqlValue[] = [];
   const clauses = movementWhere(filters, params);
   const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
-  const joins = filters.search?.trim() ? SUBJECT_JOINS : "";
   const rows = await queryRows(
-    `SELECT COUNT(*) AS total FROM movements m ${joins} ${where}`,
+    `SELECT COUNT(*) AS total FROM movements m ${searchJoins(filters)} ${where}`,
     params,
   );
   return Number(rows[0]?.total ?? 0);
 }
 
 export async function listRecentMovements(limit: number): Promise<MovementRow[]> {
-  const rows = await queryRows(
-    `${MOVEMENT_SELECT} ${MOVEMENT_FROM}
-     ORDER BY m.effective_at DESC, m.recorded_at DESC, m.id DESC
-     LIMIT ?`,
-    [limit],
-  );
-  return rows.map(toMovementRow);
+  return readMovements({ order: NEWEST_FIRST, limit });
 }
 
 async function loadCorrectionChains(originalIds: string[]): Promise<MovementRow[]> {
   const corrections: MovementRow[] = [];
   let frontier = originalIds;
   while (frontier.length > 0) {
-    const rows = await queryRows(
-      `${MOVEMENT_SELECT} ${MOVEMENT_FROM}
-       WHERE m.corrects_movement_id IN (${placeholders(frontier.length)})`,
-      frontier,
-    );
-    const found = rows.map(toMovementRow);
+    const found = await readMovements({
+      clauses: [`m.corrects_movement_id IN (${placeholders(frontier.length)})`],
+      params: frontier,
+      order: OLDEST_FIRST,
+    });
     corrections.push(...found);
     frontier = found.map((row) => row.id);
   }
@@ -481,14 +512,13 @@ export async function pageSubjectHistory(
   );
   const total = Number(countRows[0]?.total ?? 0);
   const page = clampPage(pageInput, total, pageSize);
-  const rows = await queryRows(
-    `${MOVEMENT_SELECT} ${MOVEMENT_FROM}
-     WHERE ${where}
-     ORDER BY m.effective_at DESC, m.recorded_at DESC, m.id DESC
-     LIMIT ? OFFSET ?`,
-    [id, pageSize, pageOffset(page, pageSize)],
-  );
-  const originals = rows.map(toMovementRow);
+  const originals = await readMovements({
+    clauses: [where],
+    params: [id],
+    order: NEWEST_FIRST,
+    limit: pageSize,
+    offset: pageOffset(page, pageSize),
+  });
   const corrections = await loadCorrectionChains(originals.map((row) => row.id));
   return pageResult([...originals, ...corrections], total, page, pageSize);
 }
