@@ -1,93 +1,137 @@
 # Equipment Tracker
 
-Tracks equipment movements so you can see where every item was on any date.
+Equipment Tracker records every equipment movement and shows where each item was on any date. Managers record handovers. Accountants open a date and download an Excel file. Admins add users, set roles, and review the activity log.
 
-## Run locally
+There is no public sign-up. Employees named on a movement do not log in.
 
-1. Install Node.js 20.19 or newer, plus Docker for the local MariaDB server.
-2. Start MariaDB:
+## Roles
+
+| Role | What they can do |
+| --- | --- |
+| Admin | Everything a manager can do, plus users, roles, password resets, authenticator resets, and the activity log. An admin must use an authenticator app. |
+| Manager | Record movements and corrections. Add, edit, and archive equipment, sites, and employees. View records and export reports. |
+| Accountant | View records and export reports. |
+
+The last active admin cannot be disabled or demoted.
+
+## Run locally with sample data
+
+You need Node.js 20.19 or newer, and Docker for the local MariaDB server.
+
+1. Start MariaDB:
 
 ```bash
 bash scripts/setup-mariadb.sh
 ```
 
-MariaDB listens on `127.0.0.1:3307`. MySQL 8 also works with the same schema if you point `DATABASE_URL` at it.
+MariaDB listens on `127.0.0.1:3307`. The script creates the app database and a separate test database. MySQL 8 also works if you point `DATABASE_URL` at it.
 
-3. Copy the example environment file and install packages:
+2. Copy the example environment file, set a real local secret, and install packages:
 
 ```bash
 cp .env.example .env
-npm install
 ```
 
-4. Apply the schema, create the first admin, and load sample data:
+Edit `.env` and replace `BETTER_AUTH_SECRET` with a long random string. Then:
 
 ```bash
+npm install
 npm run db:migrate
 npm run admin:create -- --email admin@example.com --name "Site Admin" --password "change-me-now"
 npm run db:seed
 ```
 
-`admin:create` runs once. It refuses to create another admin after one exists. That first admin must change the password and set up an authenticator app at first login.
+`db:migrate` creates the tables. `admin:create` creates the first admin and then refuses to run again. That admin must change the password at first login. `db:seed` loads sample sites, equipment, movements, and the sample logins below. It refuses to run if items already exist. Do not load sample data into a live company database.
 
-5. Start the app:
+3. Start the app:
 
 ```bash
 npm run dev
 ```
 
-Open [http://127.0.0.1:43147](http://127.0.0.1:43147). There is no public sign-up.
+Open [http://127.0.0.1:43147](http://127.0.0.1:43147).
 
-## Local sample logins
+### Sample logins
 
-These accounts exist only after `npm run db:seed`. Do not load them into a live company database.
+These accounts exist only after `npm run db:seed`.
 
 | Role | Email | Password | Notes |
 | --- | --- | --- | --- |
 | Admin | `admin@example.local` | `sample-admin` | Authenticator required. Backup code: `LOCAL-ADMIN-BACKUP` |
 | Manager | `manager@example.local` | `sample-manager` | |
 | Accountant | `accountant@example.local` | `sample-accountant` | View and export only |
-| Manager | `pending@example.local` | `sample-temp-pass` | Must change password at login |
+| Manager | `pending@example.local` | `sample-temp-pass` | Must change the password at login |
 
-For local tests, print the current admin authenticator code:
+The sample admin already has an authenticator. For local use, print the current 6-digit code:
 
 ```bash
 npm run auth:totp -- --email admin@example.local
 ```
 
-Useful checks:
+The command prints one code and then exits. Codes change every 30 seconds. Enter the printed code on the authenticator step. You can use the backup code `LOCAL-ADMIN-BACKUP` once. `auth:totp` refuses to run when `NODE_ENV` is `production`.
+
+The admin created by `admin:create` is a separate account from the sample admin. Sign in as `admin@example.com` with `change-me-now`, choose a new password, then set up an authenticator. Save the backup codes the app shows. They are shown once.
+
+## Scripts
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Development server at `http://127.0.0.1:43147` |
+| `npm run db:migrate` | Apply database migrations |
+| `npm run admin:create` | Create the first admin. Local use. |
+| `npm run db:seed` | Load sample data. Local use only. |
+| `npm run auth:totp` | Print a local authenticator code |
+| `npm run lint` | Run ESLint |
+| `npm run typecheck` | Run TypeScript. On a fresh clone, run this after `npm run dev` or `npm run build` has started once, so Next.js can write its type files. |
+| `npm test` | Run the test suite against `TEST_DATABASE_URL` |
+| `npm run build` | Production build: migrate, create the first admin if needed, then `next build --webpack`. Does not load sample data. |
+| `npm run build:app` | Build the Next.js app only |
+| `npm start` | Start the built app with `next start` on `127.0.0.1:43147` |
+| `npm run start:standalone` | Start the standalone server Next.js writes for production |
+| `npm run admin:ensure` | Used by the production build. Creates the first admin from environment variables when none exists, and can reset a locked-out admin authenticator. |
+
+`next start` warns that this app uses a standalone build. For a production-like local start, use `npm run start:standalone` after `npm run build`.
+
+## Tests
+
+Tests need the MariaDB server from `scripts/setup-mariadb.sh` and `TEST_DATABASE_URL` in `.env`. They use `equipment_tracker_test`, not the sample-data database.
 
 ```bash
-npm run lint
-npm run typecheck
 npm test
-npm run build:app
-npm start
 ```
 
-`npm run build` applies migrations, creates the first admin when `ADMIN_EMAIL` and `ADMIN_INITIAL_PASSWORD` are set, then builds the app. It does not load sample data.
+## Environment variables
 
-Tests use `TEST_DATABASE_URL` and a real MariaDB database. They do not use the sample-data database.
+Copy `.env.example` to `.env` for local work. Do not commit `.env`.
 
-## Admin screens
+| Name | Purpose |
+| --- | --- |
+| `DATABASE_URL` | MariaDB or MySQL connection string. Use `127.0.0.1`, not `localhost`. |
+| `TEST_DATABASE_URL` | Database used by `npm test` |
+| `BETTER_AUTH_SECRET` | Long random secret for sign-in sessions. Use at least 32 characters. |
+| `BETTER_AUTH_URL` | Public URL of the app. Local default in `.env.example` is `http://127.0.0.1:43147`. |
+| `APP_TIMEZONE` | Company timezone for dates on screen. Defaults to `Europe/Vilnius`. Stored times stay UTC. |
+| `ADMIN_EMAIL` | Production build: email of the first admin |
+| `ADMIN_INITIAL_PASSWORD` | Production build: temporary password for the first admin, at least 8 characters |
+| `ADMIN_NAME` | Optional name for that first admin. Defaults to `Admin`. |
+| `ADMIN_2FA_RESET_EMAIL` | One-time recovery email if the only admin lost their authenticator |
+| `ADMIN_2FA_RESET_SECRET` | One-time recovery secret, at least 16 characters. The same secret cannot be used twice. |
 
-Only admins can open `/admin`. From there they can add users, change roles, disable or enable access, reset a password, and reset an authenticator for someone who lost their phone. A temporary password is shown once, with a copy button. The last active admin cannot be disabled or demoted, because the company would then have no one who can manage users.
+On Hostinger, the production build creates the first admin when `ADMIN_EMAIL` and `ADMIN_INITIAL_PASSWORD` are set and no admin exists yet. Sample data is never loaded by that build. See [docs/deployment.md](docs/deployment.md).
 
-The company timezone is shown on the admin overview. Change it with `APP_TIMEZONE` on the hosting. There is no timezone editor in the app.
+## Project layout
 
-The activity log lists readable sentences, newest first, with filters for person, type, and date.
+```
+docs/deployment.md    Hostinger deployment guide
+drizzle/              SQL migrations
+scripts/              Local MariaDB setup, authenticator code printer, standalone start
+src/app/              Screens and server actions
+src/components/       UI
+src/db/               Schema, migrations, seed, first admin
+src/lib/              Auth, permissions, movements, reports
+tests/                Automated tests
+```
 
-## If the only admin loses their authenticator
+## Deploy
 
-The owner cannot run commands on Hostinger. Recovery uses the same build step that creates the first admin:
-
-1. In the hosting environment variables, set `ADMIN_2FA_RESET_EMAIL` to the admin’s email and `ADMIN_2FA_RESET_SECRET` to a new random string of at least 16 characters.
-2. Redeploy. The build clears that admin’s authenticator, backup codes, and sessions.
-3. Sign in with the admin password. The app then asks the admin to set up a new authenticator.
-4. Remove both recovery variables and redeploy again.
-
-The same secret cannot reset two-factor a second time, even if the variables are left in place. Use a new secret if recovery is needed again.
-
-## Auth notes for Hostinger
-
-Set `BETTER_AUTH_URL` to the public `https://` site address. Better Auth checks the browser `Origin` against that URL, not against the proxy `Host` header. State-changing requests are refused when `Sec-Fetch-Site` is present and is neither `same-origin` nor `none`. Login limits live in the `rate_limit` table and read the client IP from `X-Real-IP` or the first `X-Forwarded-For` hop.
+The Hostinger guide is in [docs/deployment.md](docs/deployment.md). It covers the Unlimited plan, the first admin, updates, backups, and changing the site from a temporary address to your own domain.
