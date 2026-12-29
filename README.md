@@ -14,6 +14,7 @@ There is no public sign-up. Employees do not log in.
 - Managers and admins can mark equipment as in repair, and later as back from repair, with a date. The item stays at its site and keeps its employee. It can still be moved, and it stays in repair until it is marked back. A repair record is permanent, like a move, and a mistake is fixed with a correction.
 - Equipment can be archived from the warehouse, and not while it is in repair. An employee who still has equipment cannot be archived. A site can be archived when nothing and nobody is there.
 - Older records that wrote equipment off stay in the history. New write-offs are no longer recorded.
+- The home screen can show the equipment and employees currently at one site, including the warehouse. Search still works inside that choice. The choice stays in the page address.
 - Reports cover one chosen month. The first table has one row per day and one column per piece of equipment, with the site at the end of that day. A day in repair shows the site and In repair. The second table counts the days each item spent at each site, including the warehouse, and the days it was in repair. A repairs-only view shows the same two tables for equipment that was in repair on at least one day of the month. Employees have the same day-by-site table. The Excel file uses the same layout, with real dates and numbers, and a frozen header row.
 
 ## Roles

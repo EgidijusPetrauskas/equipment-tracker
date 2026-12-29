@@ -1,15 +1,19 @@
 import Link from "next/link";
 import { connection } from "next/server";
+import { HomeFilters } from "@/components/home-filters";
+import { ListPager } from "@/components/records/list-pager";
 import { PageHeading, RecordsEmpty } from "@/components/records/page-states";
 import { PlacementList } from "@/components/records/placement-list";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import { getI18n } from "@/i18n/server";
 import { fill } from "@/i18n/text";
 import { movementTypeLabel, routeLabel } from "@/lib/format";
+import { chosenHomeSite, loadHomeSite, sortHomePlaces } from "@/lib/home-filter";
+import { parsePage, recordsHref } from "@/lib/paging";
 import { hasPermission } from "@/lib/permissions";
 import { listPlacements, listRecentMovements, type PlacedRow } from "@/lib/placements";
+import { listPlaceOptions, type PlaceOption } from "@/lib/records";
 import { requireAppPage } from "@/lib/session";
 import { subjectHref, SUBJECTS, type Subject } from "@/lib/subjects";
 import { cn } from "@/lib/utils";
@@ -18,6 +22,36 @@ const RESULTS_PER_SUBJECT = 20;
 const RECENT_MOVES = 12;
 
 type Found = { subject: Subject; rows: PlacedRow[]; more: boolean };
+
+function SiteGroup({
+  title,
+  emptyTitle,
+  emptyText,
+  subject,
+  result,
+  hrefFor,
+}: {
+  title: string;
+  emptyTitle: string;
+  emptyText: string;
+  subject: Subject;
+  result: { rows: PlacedRow[]; total: number; page: number; pageCount: number };
+  hrefFor: (page: number) => string;
+}) {
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="font-heading text-lg font-medium">{title}</h2>
+      {result.total === 0 ? (
+        <RecordsEmpty title={emptyTitle} description={emptyText} />
+      ) : (
+        <>
+          <PlacementList subject={subject} rows={result.rows} hide="site" />
+          <ListPager result={result} hrefFor={hrefFor} />
+        </>
+      )}
+    </section>
+  );
+}
 
 async function searchSubjects(search: string): Promise<Found[]> {
   const found = await Promise.all(
@@ -37,18 +71,39 @@ async function searchSubjects(search: string): Promise<Found[]> {
   return found.filter((group) => group.rows.length > 0);
 }
 
-export async function HomeScreen({ query }: { query: string }) {
+export async function HomeScreen({
+  query,
+  site: requestedSite,
+  equipmentPage,
+  employeePage,
+}: {
+  query: string;
+  site: string;
+  equipmentPage: string;
+  employeePage: string;
+}) {
   const user = await requireAppPage();
   await connection();
 
-  const { t, dateTime } = await getI18n();
+  const { locale, t, dateTime } = await getI18n();
   const words = t.home;
   const search = query.trim();
-  let results;
-  let recent;
+  let places: PlaceOption[];
+  let site: string | null;
+  let results: Found[] | null;
+  let atSite: Awaited<ReturnType<typeof loadHomeSite>> | null;
+  let recent: Awaited<ReturnType<typeof listRecentMovements>>;
   try {
-    [results, recent] = await Promise.all([
-      search ? searchSubjects(search) : null,
+    places = sortHomePlaces(await listPlaceOptions(), locale);
+    site = chosenHomeSite(requestedSite, places);
+    [results, atSite, recent] = await Promise.all([
+      !site && search ? searchSubjects(search) : Promise.resolve(null),
+      site
+        ? loadHomeSite(site, search, {
+            equipment: parsePage(equipmentPage),
+            employees: parsePage(employeePage),
+          })
+        : Promise.resolve(null),
       listRecentMovements(RECENT_MOVES),
     ]);
   } catch (error) {
@@ -60,6 +115,8 @@ export async function HomeScreen({ query }: { query: string }) {
       </Alert>
     );
   }
+
+  const siteName = places.find((place) => place.id === site)?.name ?? "";
 
   return (
     <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-6">
@@ -82,25 +139,42 @@ export async function HomeScreen({ query }: { query: string }) {
         </div>
       ) : null}
 
-      <form method="get" action="/" className="flex min-w-0 flex-col gap-2">
-        <label htmlFor="home-search" className="text-sm font-medium">
-          {words.searchLabel}
-        </label>
-        <div className="flex min-w-0 gap-2">
-          <Input
-            id="home-search"
-            name="q"
-            type="search"
-            defaultValue={query}
-            placeholder={words.searchPlaceholder}
-            className="h-12 min-w-0 flex-1 text-base"
-            autoComplete="off"
+      <HomeFilters search={search} site={site} places={places} />
+
+      {atSite && site ? (
+        <>
+          <SiteGroup
+            title={fill(words.siteEquipment, { site: siteName })}
+            emptyTitle={words.noSiteEquipmentTitle}
+            emptyText={words.noSiteEquipmentText}
+            subject="equipment"
+            result={atSite.equipment}
+            hrefFor={(page) =>
+              recordsHref("/", {
+                q: search,
+                site,
+                equipmentPage: page,
+                employeePage: atSite.employees.page,
+              })
+            }
           />
-          <Button type="submit" variant="outline" className="h-12 px-5 text-base">
-            {t.common.search}
-          </Button>
-        </div>
-      </form>
+          <SiteGroup
+            title={fill(words.siteEmployees, { site: siteName })}
+            emptyTitle={words.noSiteEmployeesTitle}
+            emptyText={words.noSiteEmployeesText}
+            subject="employee"
+            result={atSite.employees}
+            hrefFor={(page) =>
+              recordsHref("/", {
+                q: search,
+                site,
+                equipmentPage: atSite.equipment.page,
+                employeePage: page,
+              })
+            }
+          />
+        </>
+      ) : null}
 
       {results?.length === 0 ? (
         <RecordsEmpty title={words.noResultsTitle} description={words.noResultsText} />
