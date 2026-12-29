@@ -35,6 +35,7 @@ export const user = mysqlTable(
     banExpires: utcDateTime("ban_expires"),
     twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
     mustChangePassword: boolean("must_change_password").notNull().default(false),
+    lastLoginAt: utcDateTime("last_login_at"),
   },
   (table) => [
     uniqueIndex("user_email_uidx").on(table.email),

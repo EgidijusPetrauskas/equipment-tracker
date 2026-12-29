@@ -1,7 +1,7 @@
 import { hashPassword } from "better-auth/crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { account, session, user } from "@/db/schema";
+import { account, session, twoFactor, user } from "@/db/schema";
 import { logActivity } from "@/lib/activity";
 import { AuthError } from "@/lib/auth-errors";
 import { requirePermission } from "@/lib/session";
@@ -17,7 +17,18 @@ export type ManagedUser = {
   banned: boolean;
   mustChangePassword: boolean;
   twoFactorEnabled: boolean;
+  lastLoginAt: Date | null;
 };
+
+export type TemporaryPasswordResult = ManagedUser & {
+  temporaryPassword: string;
+};
+
+export function generateTemporaryPassword(): string {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join("");
+}
 
 function assertPassword(password: string) {
   if (password.length < MIN_PASSWORD_LENGTH) {
@@ -49,6 +60,7 @@ async function loadManagedUser(userId: string): Promise<ManagedUser> {
       banned: user.banned,
       mustChangePassword: user.mustChangePassword,
       twoFactorEnabled: user.twoFactorEnabled,
+      lastLoginAt: user.lastLoginAt,
     })
     .from(user)
     .where(eq(user.id, userId))
@@ -64,6 +76,7 @@ async function loadManagedUser(userId: string): Promise<ManagedUser> {
     banned: Boolean(row.banned),
     mustChangePassword: Boolean(row.mustChangePassword),
     twoFactorEnabled: Boolean(row.twoFactorEnabled),
+    lastLoginAt: row.lastLoginAt ?? null,
   };
 }
 
@@ -71,22 +84,23 @@ export async function createUserWithTemporaryPassword(input: {
   name: string;
   email: string;
   role: AppRole;
-  temporaryPassword: string;
-}): Promise<ManagedUser> {
+  temporaryPassword?: string;
+}): Promise<TemporaryPasswordResult> {
   const actor = await requirePermission("users.manage");
   const name = input.name.trim();
   const email = input.email.trim().toLowerCase();
+  const temporaryPassword = input.temporaryPassword?.trim() || generateTemporaryPassword();
   if (!name || !email) {
     throw new AuthError("FORBIDDEN", "Name and email are required.");
   }
   if (!isAppRole(input.role)) {
     throw new AuthError("FORBIDDEN", "Unknown role.");
   }
-  assertPassword(input.temporaryPassword);
+  assertPassword(temporaryPassword);
 
   const userId = crypto.randomUUID();
   const now = new Date();
-  const passwordHash = await hashPassword(input.temporaryPassword);
+  const passwordHash = await hashPassword(temporaryPassword);
 
   await db.transaction(async (tx) => {
     const [existing] = await tx
@@ -128,7 +142,7 @@ export async function createUserWithTemporaryPassword(input: {
     });
   });
 
-  return loadManagedUser(userId);
+  return { ...(await loadManagedUser(userId)), temporaryPassword };
 }
 
 export async function changeUserRole(input: {
@@ -141,6 +155,7 @@ export async function changeUserRole(input: {
   }
 
   await db.transaction(async (tx) => {
+    const activeAdmins = await countActiveAdmins(tx);
     const [target] = await tx
       .select({
         id: user.id,
@@ -155,11 +170,10 @@ export async function changeUserRole(input: {
       throw new AuthError("FORBIDDEN", "User not found.");
     }
     if (target.role === "admin" && input.role !== "admin" && !target.banned) {
-      const activeAdmins = await countActiveAdmins(tx);
       if (activeAdmins <= 1) {
         throw new AuthError(
           "FORBIDDEN",
-          "The last active admin cannot be removed.",
+          "The last active admin cannot be demoted. At least one admin must stay able to manage users and recover access.",
         );
       }
     }
@@ -186,6 +200,7 @@ export async function disableUser(input: {
   const actor = await requirePermission("users.manage");
 
   await db.transaction(async (tx) => {
+    const activeAdmins = await countActiveAdmins(tx);
     const [target] = await tx
       .select({
         id: user.id,
@@ -200,11 +215,10 @@ export async function disableUser(input: {
       throw new AuthError("FORBIDDEN", "User not found.");
     }
     if (target.role === "admin" && !target.banned) {
-      const activeAdmins = await countActiveAdmins(tx);
       if (activeAdmins <= 1) {
         throw new AuthError(
           "FORBIDDEN",
-          "The last active admin cannot be disabled.",
+          "The last active admin cannot be disabled. At least one admin must stay able to manage users and recover access.",
         );
       }
     }
@@ -263,11 +277,12 @@ export async function enableUser(input: { userId: string }): Promise<ManagedUser
 
 export async function resetUserPassword(input: {
   userId: string;
-  temporaryPassword: string;
-}): Promise<ManagedUser> {
+  temporaryPassword?: string;
+}): Promise<TemporaryPasswordResult> {
   const actor = await requirePermission("users.manage");
-  assertPassword(input.temporaryPassword);
-  const passwordHash = await hashPassword(input.temporaryPassword);
+  const temporaryPassword = input.temporaryPassword?.trim() || generateTemporaryPassword();
+  assertPassword(temporaryPassword);
+  const passwordHash = await hashPassword(temporaryPassword);
   const now = new Date();
 
   await db.transaction(async (tx) => {
@@ -298,6 +313,37 @@ export async function resetUserPassword(input: {
     });
   });
 
+  return { ...(await loadManagedUser(input.userId)), temporaryPassword };
+}
+
+export async function resetUserAuthenticator(input: {
+  userId: string;
+}): Promise<ManagedUser> {
+  const actor = await requirePermission("users.manage");
+
+  await db.transaction(async (tx) => {
+    const [target] = await tx
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.id, input.userId))
+      .limit(1);
+    if (!target) {
+      throw new AuthError("FORBIDDEN", "User not found.");
+    }
+    await tx.delete(twoFactor).where(eq(twoFactor.userId, input.userId));
+    await tx
+      .update(user)
+      .set({ twoFactorEnabled: false, updatedAt: new Date() })
+      .where(eq(user.id, input.userId));
+    await tx.delete(session).where(eq(session.userId, input.userId));
+    await logActivity(tx, {
+      actorUserId: actor.id,
+      action: "user.reset_2fa",
+      entityType: "user",
+      entityId: input.userId,
+    });
+  });
+
   return loadManagedUser(input.userId);
 }
 
@@ -312,6 +358,7 @@ export async function listUsers(): Promise<ManagedUser[]> {
       banned: user.banned,
       mustChangePassword: user.mustChangePassword,
       twoFactorEnabled: user.twoFactorEnabled,
+      lastLoginAt: user.lastLoginAt,
     })
     .from(user)
     .orderBy(sql`${user.name} asc`);
@@ -325,5 +372,6 @@ export async function listUsers(): Promise<ManagedUser[]> {
       banned: Boolean(row.banned),
       mustChangePassword: Boolean(row.mustChangePassword),
       twoFactorEnabled: Boolean(row.twoFactorEnabled),
+      lastLoginAt: row.lastLoginAt ?? null,
     }));
 }

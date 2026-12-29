@@ -1,3 +1,6 @@
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { user } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { getClientIp } from "@/lib/client-ip";
 import {
@@ -87,10 +90,13 @@ export async function handleAuthRequest(request: Request): Promise<Response> {
 
   if (limitKey && response.ok && path === "/sign-in/email") {
     const payload = (await response.clone().json().catch(() => null)) as
-      | { twoFactorRedirect?: boolean }
+      | { twoFactorRedirect?: boolean; user?: { id?: string } }
       | null;
     if (!payload?.twoFactorRedirect) {
       await resetLoginAttempts(limitKey);
+      if (payload?.user?.id) {
+        await markLastLogin(payload.user.id);
+      }
     }
   }
 
@@ -101,7 +107,20 @@ export async function handleAuthRequest(request: Request): Promise<Response> {
       path === "/two-factor/verify-backup-code")
   ) {
     await resetLoginAttempts(limitKey);
+    const payload = (await response.clone().json().catch(() => null)) as
+      | { user?: { id?: string } }
+      | null;
+    if (payload?.user?.id) {
+      await markLastLogin(payload.user.id);
+    }
   }
 
   return response;
+}
+
+async function markLastLogin(userId: string) {
+  await db
+    .update(user)
+    .set({ lastLoginAt: new Date() })
+    .where(eq(user.id, userId));
 }
