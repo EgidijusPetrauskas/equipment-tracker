@@ -240,7 +240,37 @@ export const movements = mysqlTable(
   },
   (table) => [
     index("movements_item_effective_idx").on(table.itemId, table.effectiveAt),
+    index("movements_item_ledger_idx").on(
+      table.itemId,
+      table.effectiveAt,
+      table.recordedAt,
+      table.id,
+    ),
+    index("movements_item_to_asof_idx").on(
+      table.itemId,
+      table.toLocationId,
+      table.effectiveAt,
+      table.quantity,
+    ),
+    index("movements_item_from_asof_idx").on(
+      table.itemId,
+      table.fromLocationId,
+      table.effectiveAt,
+      table.quantity,
+    ),
     index("movements_effective_at_idx").on(table.effectiveAt),
+    index("movements_period_order_idx").on(
+      table.effectiveAt,
+      table.recordedAt,
+      table.id,
+    ),
+    index("movements_last_holder_idx").on(
+      table.effectiveAt,
+      table.itemId,
+      table.recordedAt,
+      table.id,
+      table.employeeId,
+    ),
     index("movements_recorded_at_idx").on(table.recordedAt),
     index("movements_from_location_idx").on(table.fromLocationId),
     index("movements_to_location_idx").on(table.toLocationId),

@@ -23,6 +23,7 @@ export type LedgerFailure = {
 /**
  * Fixed order for movements that share an effective time:
  * effective time, then recorded time, then id.
+ * SQL balance reads use the same order when they pick the last movement.
  */
 export function compareLedgerEvents(a: LedgerEvent, b: LedgerEvent): number {
   const byEffective = a.effectiveAt.getTime() - b.effectiveAt.getTime();

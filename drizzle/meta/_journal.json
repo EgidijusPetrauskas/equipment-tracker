@@ -29,6 +29,13 @@
       "when": 1798564208319,
       "tag": "0003_last_login_at",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1798564800000,
+      "tag": "0004_movement_read_indexes",
+      "breakpoints": true
     }
   ]
 }
