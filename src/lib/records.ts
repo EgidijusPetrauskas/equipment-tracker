@@ -12,11 +12,14 @@ import {
 import { getAppTimezone } from "@/lib/env";
 import { type PageResult } from "@/lib/paging";
 import {
-  pageBalances,
+  countContentsByLocation,
+  countHeldByEmployees,
   pageEmployeeHistory,
+  pageEmployeeHoldings,
   pageEmployeeRows,
   pageEquipmentRows,
   pageItemHistory,
+  pageLocationContents,
   pageSiteHistory,
   pageSiteRows,
 } from "@/lib/record-pages";
@@ -443,30 +446,16 @@ export async function listSites(filters: {
   page?: number;
 }): Promise<PageResult<SiteListRow>> {
   const page = await pageSiteRows(filters);
-  const locationIds = page.rows.map((location) => location.id);
-  const balances =
-    locationIds.length === 0
-      ? []
-      : await getCurrentLocations({
-          locationIds,
-          includeArchivedItems: true,
-          includeArchivedLocations: true,
-        });
-  const byLocation = new Map<string, LocationBalance[]>();
-  for (const row of balances) {
-    const list = byLocation.get(row.locationId) ?? [];
-    list.push(row);
-    byLocation.set(row.locationId, list);
-  }
+  const counts = await countContentsByLocation(page.rows.map((location) => location.id));
 
   return {
     ...page,
     rows: page.rows.map((location) => {
-      const contents = byLocation.get(location.id) ?? [];
+      const contents = counts.get(location.id);
       return {
         ...location,
-        itemCount: contents.length,
-        totalQuantity: totalQuantity(contents),
+        itemCount: contents?.itemCount ?? 0,
+        totalQuantity: contents?.totalQuantity ?? 0,
       };
     }),
   };
@@ -494,16 +483,12 @@ export async function getSiteDetail(
   const record = await getSiteRecord(locationId);
   if (!record) return null;
   const [contents, history] = await Promise.all([
-    getCurrentLocations({
-      locationIds: [locationId],
-      includeArchivedItems: true,
-      includeArchivedLocations: true,
-    }),
+    pageLocationContents(locationId, options?.contentsPage ?? 1),
     pageSiteHistory(locationId, options?.historyPage ?? 1),
   ]);
   return {
     ...record,
-    contents: pageBalances(contents, options?.contentsPage ?? 1),
+    contents,
     history,
   };
 }
@@ -514,20 +499,7 @@ export async function listEmployees(filters: {
   page?: number;
 }): Promise<PageResult<EmployeeListRow>> {
   const page = await pageEmployeeRows(filters);
-  const employeeIds = page.rows.map((employee) => employee.id);
-  const balances =
-    employeeIds.length === 0
-      ? []
-      : await getCurrentLocations({
-          employeeIds,
-          includeArchivedItems: true,
-          includeArchivedLocations: true,
-        });
-  const held = new Map<string, number>();
-  for (const row of balances) {
-    if (!row.employeeId) continue;
-    held.set(row.employeeId, (held.get(row.employeeId) ?? 0) + 1);
-  }
+  const held = await countHeldByEmployees(page.rows.map((employee) => employee.id));
 
   return {
     ...page,
@@ -560,16 +532,12 @@ export async function getEmployeeDetail(
   const record = await getEmployeeRecord(employeeId);
   if (!record) return null;
   const [holdings, history] = await Promise.all([
-    getCurrentLocations({
-      employeeIds: [employeeId],
-      includeArchivedItems: true,
-      includeArchivedLocations: true,
-    }),
+    pageEmployeeHoldings(employeeId, options?.holdingsPage ?? 1),
     pageEmployeeHistory(employeeId, options?.historyPage ?? 1),
   ]);
   return {
     ...record,
-    holdings: pageBalances(holdings, options?.holdingsPage ?? 1),
+    holdings,
     history,
   };
 }
