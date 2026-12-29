@@ -13,18 +13,26 @@ const ACTION_SENTENCES: Record<string, string> = {
   "equipment.create": "added equipment",
   "equipment.update": "edited equipment",
   "equipment.archive": "archived equipment",
+  "equipment.restore": "restored equipment",
+  "equipment.delete": "deleted equipment",
+  "equipment.receive": "received equipment",
   "item.create": "added equipment",
   "item.update": "edited equipment",
   "item.archive": "archived equipment",
   "site.create": "added a site",
   "site.update": "edited a site",
   "site.archive": "archived a site",
+  "site.restore": "restored a site",
+  "site.delete": "deleted a site",
   "location.create": "added a site",
   "location.update": "edited a site",
   "location.archive": "archived a site",
   "employee.create": "added an employee",
   "employee.update": "edited an employee",
   "employee.archive": "archived an employee",
+  "employee.restore": "restored an employee",
+  "employee.delete": "deleted an employee",
+  "movement.record": "recorded a movement",
   "movement.receive": "recorded a receipt",
   "movement.move": "recorded a move",
   "movement.return": "recorded a return",
@@ -92,6 +100,12 @@ export function describeActivity(input: {
   }
   if (typeof details?.role === "string" && input.action === "user.create") {
     extras.push(`as ${details.role}`);
+  }
+  if (typeof details?.inventoryNumber === "string") {
+    extras.push(details.inventoryNumber);
+  }
+  if (typeof details?.type === "string" && input.entityType === "movement") {
+    extras.push(details.type);
   }
 
   const entity =
