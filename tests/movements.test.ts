@@ -1,631 +1,409 @@
 import mysql from "mysql2/promise";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { correct, MovementError } from "@/lib/movements";
 import {
-  getCurrentLocations,
-  getEmployeeHistory,
-  getItemHistory,
-  getLastMovedAt,
-  getLocationsOnDate,
-  getMovementsInPeriod,
-  getSiteHistory,
-} from "@/lib/balances";
-import {
-  correct,
-  move,
-  MovementError,
-  receive,
-  returnItem,
-  use,
-} from "@/lib/movements";
+  getPlacement,
+  listMovements,
+  listPlacements,
+  pagePastHoldings,
+  pageSubjectHistory,
+} from "@/lib/placements";
+import type { Subject } from "@/lib/subjects";
 import {
   clearAppTables,
   ids,
   openPool,
   resetDatabase,
   seedBaseRecords,
-  utc,
 } from "./db-fixture";
+import { expectMovementError, item, move, person, place, record } from "./movement-helpers";
 
-async function expectMovementError(
-  promise: Promise<unknown>,
-  code: MovementError["code"],
-) {
-  try {
-    await promise;
-    throw new Error(`Expected MovementError ${code}`);
-  } catch (error) {
-    expect(error).toBeInstanceOf(MovementError);
-    expect((error as MovementError).code).toBe(code);
-    expect((error as MovementError).message.length).toBeGreaterThan(10);
-  }
+let pool: mysql.Pool;
+
+beforeAll(async () => {
+  process.env.APP_TIMEZONE = "Europe/Vilnius";
+  await resetDatabase();
+  pool = await openPool();
+});
+
+beforeEach(async () => {
+  await clearAppTables(pool);
+  await seedBaseRecords(pool);
+});
+
+afterAll(async () => {
+  await pool.end();
+});
+
+async function placeOn(subject: Subject, id: string, day: string) {
+  const [row] = await listPlacements(subject, { ids: [id], asOf: day });
+  return row?.locationId ?? null;
 }
 
-describe("movement rules", () => {
-  let pool: mysql.Pool;
+describe.each([
+  { subject: "equipment" as const, id: ids.hammer, table: "items" },
+  { subject: "employee" as const, id: ids.jonas, table: "employees" },
+])("rules shared by equipment and employees: $subject", ({ subject, id, table }) => {
+  const moved = { subject, id };
 
-  beforeAll(async () => {
-    process.env.APP_TIMEZONE = "Europe/Vilnius";
-    await resetDatabase();
-    pool = await openPool();
+  it("starts without a site and shows the site for each date", async () => {
+    expect(await getPlacement(subject, id)).toMatchObject({
+      status: "unset",
+      locationId: null,
+      lastMovedAt: null,
+    });
+    await place(moved, ids.warehouse, "2026-02-01T08:00:00.000Z");
+    await move(moved, ids.warehouse, ids.vilnius, "2026-02-10T08:00:00.000Z");
+    await move(moved, ids.vilnius, ids.kaunas, "2026-02-20T08:00:00.000Z");
+
+    expect(await placeOn(subject, id, "2026-01-31")).toBeNull();
+    expect(await placeOn(subject, id, "2026-02-09")).toBe(ids.warehouse);
+    expect(await placeOn(subject, id, "2026-02-15")).toBe(ids.vilnius);
+    expect(await getPlacement(subject, id)).toMatchObject({
+      status: "placed",
+      locationId: ids.kaunas,
+      locationName: "Kaunas fit-out",
+    });
   });
 
-  beforeEach(async () => {
-    await clearAppTables(pool);
-    await seedBaseRecords(pool);
-  });
-
-  afterAll(async () => {
-    await pool.end();
-  });
-
-  it("receives stock, splits a quantity, returns some, and uses the rest", async () => {
-    await receive(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 40,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-02-01T08:00:00.000Z"),
-    });
-    await move(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 15,
-      fromLocationId: ids.warehouse,
-      toLocationId: ids.vilnius,
-      employeeId: ids.jonas,
-      effectiveAt: utc("2026-02-12T11:00:00.000Z"),
-    });
-    await returnItem(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 5,
-      fromLocationId: ids.vilnius,
-      toLocationId: ids.warehouse,
-      employeeId: ids.jonas,
-      effectiveAt: utc("2026-02-25T16:00:00.000Z"),
-    });
-    await use(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 2,
-      fromLocationId: ids.vilnius,
-      employeeId: ids.jonas,
-      effectiveAt: utc("2026-03-02T13:00:00.000Z"),
-    });
-
-    const current = await getCurrentLocations({ itemIds: [ids.helmet] });
-    expect(current).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ locationId: ids.warehouse, quantity: 30 }),
-        expect.objectContaining({ locationId: ids.vilnius, quantity: 8 }),
-      ]),
-    );
-  });
-
-  it("shows past-date locations and ignores later movements", async () => {
-    await receive(ids.manager, {
-      itemId: ids.cable,
-      quantity: 200,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-02-01T08:00:00.000Z"),
-    });
-    await move(ids.manager, {
-      itemId: ids.cable,
-      quantity: 50,
-      fromLocationId: ids.warehouse,
-      toLocationId: ids.kaunas,
-      employeeId: ids.aiste,
-      effectiveAt: utc("2026-02-20T09:30:00.000Z"),
-    });
-
-    const onFeb10 = await getLocationsOnDate("2026-02-10", { itemIds: [ids.cable] });
-    expect(onFeb10).toEqual([
-      expect.objectContaining({ locationId: ids.warehouse, quantity: 200 }),
-    ]);
-
-    const onFeb20 = await getLocationsOnDate("2026-02-20", { itemIds: [ids.cable] });
-    expect(onFeb20).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ locationId: ids.warehouse, quantity: 150 }),
-        expect.objectContaining({ locationId: ids.kaunas, quantity: 50 }),
-      ]),
-    );
-  });
-
-  it("refuses a move that would overdraw stock", async () => {
-    await receive(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 4,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-02-01T08:00:00.000Z"),
-    });
+  it("cannot be in two places", async () => {
+    await place(moved, ids.warehouse, "2026-02-01T08:00:00.000Z");
     await expectMovementError(
-      move(ids.manager, {
-        itemId: ids.helmet,
-        quantity: 5,
-        fromLocationId: ids.warehouse,
-        toLocationId: ids.vilnius,
-        effectiveAt: utc("2026-02-02T08:00:00.000Z"),
-      }),
-      "insufficient_stock",
+      place(moved, ids.vilnius, "2026-02-02T08:00:00.000Z"),
+      "wrong_place",
+      /already at Main warehouse/,
+    );
+    await expectMovementError(
+      move(moved, ids.kaunas, ids.vilnius, "2026-02-02T08:00:00.000Z"),
+      "wrong_place",
+      /was not at Kaunas fit-out .* shows Main warehouse/,
     );
   });
 
-  it("accepts a valid backdated move and refuses one that later stock cannot support", async () => {
-    await receive(ids.manager, {
-      itemId: ids.cable,
-      quantity: 200,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-02-01T08:00:00.000Z"),
-    });
-    await move(ids.manager, {
-      itemId: ids.cable,
-      quantity: 50,
-      fromLocationId: ids.warehouse,
-      toLocationId: ids.kaunas,
-      effectiveAt: utc("2026-02-20T09:30:00.000Z"),
-    });
-
-    await move(ids.manager, {
-      itemId: ids.cable,
-      quantity: 10,
-      fromLocationId: ids.warehouse,
-      toLocationId: ids.vilnius,
-      employeeId: ids.jonas,
-      effectiveAt: utc("2026-02-10T10:00:00.000Z"),
-      note: "Backdated after the Kaunas move",
-    });
-
-    const onFeb15 = await getLocationsOnDate("2026-02-15", { itemIds: [ids.cable] });
-    expect(onFeb15).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ locationId: ids.warehouse, quantity: 190 }),
-        expect.objectContaining({ locationId: ids.vilnius, quantity: 10 }),
-      ]),
-    );
+  it("accepts a backdated move that fits and refuses one that does not", async () => {
+    await place(moved, ids.warehouse, "2026-02-01T08:00:00.000Z");
+    await move(moved, ids.warehouse, ids.vilnius, "2026-02-10T08:00:00.000Z");
+    expect(await placeOn(subject, id, "2026-02-10")).toBe(ids.vilnius);
 
     await expectMovementError(
-      move(ids.manager, {
-        itemId: ids.cable,
-        quantity: 150,
-        fromLocationId: ids.warehouse,
-        toLocationId: ids.vilnius,
-        effectiveAt: utc("2026-02-05T10:00:00.000Z"),
-      }),
-      "insufficient_stock",
+      move(moved, ids.warehouse, ids.kaunas, "2026-02-05T08:00:00.000Z"),
+      "wrong_place",
+      /later movement/,
+    );
+    await expectMovementError(
+      move(moved, ids.vilnius, ids.kaunas, "2026-02-05T08:00:00.000Z"),
+      "wrong_place",
     );
   });
 
-  it("corrects a movement from its original date and keeps both rows visible", async () => {
-    await receive(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 40,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-02-01T08:00:00.000Z"),
-    });
-    const mistaken = await move(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 8,
-      fromLocationId: ids.warehouse,
-      toLocationId: ids.kaunas,
-      employeeId: ids.aiste,
-      effectiveAt: utc("2026-03-10T08:00:00.000Z"),
-    });
+  it("corrects from the original date and keeps both rows", async () => {
+    await place(moved, ids.warehouse, "2026-02-01T08:00:00.000Z");
+    const mistaken = await move(moved, ids.warehouse, ids.vilnius, "2026-02-10T08:00:00.000Z");
     const correction = await correct(ids.manager, {
       movementId: mistaken.id,
-      note: "Moved in error",
+      note: "Wrong site",
     });
 
-    expect(correction.type).toBe("correction");
-    expect(correction.correctsMovementId).toBe(mistaken.id);
-    expect(correction.effectiveAt.toISOString()).toBe(mistaken.effectiveAt.toISOString());
-    expect(correction.fromLocationId).toBe(ids.kaunas);
-    expect(correction.toLocationId).toBe(ids.warehouse);
-
-    const history = await getItemHistory(ids.helmet);
-    expect(history.map((row) => row.id)).toEqual(
+    expect(correction).toMatchObject({
+      type: "correction",
+      correctsMovementId: mistaken.id,
+      fromLocationId: ids.vilnius,
+      toLocationId: ids.warehouse,
+      effectiveAt: mistaken.effectiveAt,
+    });
+    expect(await placeOn(subject, id, "2026-02-10")).toBe(ids.warehouse);
+    const history = await pageSubjectHistory(subject, id);
+    expect(history.rows.map((row) => row.id)).toEqual(
       expect.arrayContaining([mistaken.id, correction.id]),
     );
-
-    const current = await getCurrentLocations({ itemIds: [ids.helmet] });
-    expect(current).toEqual([
-      expect.objectContaining({ locationId: ids.warehouse, quantity: 40 }),
-    ]);
-  });
-
-  it("refuses a second correction of the same movement", async () => {
-    await receive(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 10,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-02-01T08:00:00.000Z"),
-    });
-    const mistaken = await move(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 3,
-      fromLocationId: ids.warehouse,
-      toLocationId: ids.vilnius,
-      effectiveAt: utc("2026-02-12T11:00:00.000Z"),
-    });
-    await correct(ids.manager, { movementId: mistaken.id });
     await expectMovementError(
       correct(ids.manager, { movementId: mistaken.id }),
       "already_corrected",
     );
   });
 
-  it("lets a correction itself be corrected, which restores the earlier effect", async () => {
-    await receive(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 10,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-02-01T08:00:00.000Z"),
-    });
-    const mistaken = await move(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 3,
-      fromLocationId: ids.warehouse,
-      toLocationId: ids.vilnius,
-      effectiveAt: utc("2026-02-12T11:00:00.000Z"),
-    });
-    const firstCorrection = await correct(ids.manager, { movementId: mistaken.id });
-    await correct(ids.manager, { movementId: firstCorrection.id });
-
-    const current = await getCurrentLocations({ itemIds: [ids.helmet] });
-    expect(current).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ locationId: ids.warehouse, quantity: 7 }),
-        expect.objectContaining({ locationId: ids.vilnius, quantity: 3 }),
-      ]),
-    );
+  it("lets a correction be corrected, which restores the original", async () => {
+    await place(moved, ids.warehouse, "2026-02-01T08:00:00.000Z");
+    const original = await move(moved, ids.warehouse, ids.vilnius, "2026-02-10T08:00:00.000Z");
+    const first = await correct(ids.manager, { movementId: original.id });
+    await correct(ids.manager, { movementId: first.id });
+    expect(await getPlacement(subject, id)).toMatchObject({ locationId: ids.vilnius });
   });
 
-  it("refuses a correction when later moves depend on the original", async () => {
-    await receive(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 10,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-02-01T08:00:00.000Z"),
-    });
-    const outbound = await move(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 10,
-      fromLocationId: ids.warehouse,
-      toLocationId: ids.vilnius,
-      effectiveAt: utc("2026-02-12T11:00:00.000Z"),
-    });
-    await use(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 4,
-      fromLocationId: ids.vilnius,
-      effectiveAt: utc("2026-02-13T11:00:00.000Z"),
-    });
-
+  it("refuses a correction while a later movement depends on it", async () => {
+    await place(moved, ids.warehouse, "2026-02-01T08:00:00.000Z");
+    const outbound = await move(moved, ids.warehouse, ids.vilnius, "2026-02-10T08:00:00.000Z");
+    await move(moved, ids.vilnius, ids.kaunas, "2026-02-11T08:00:00.000Z");
     await expectMovementError(
       correct(ids.manager, { movementId: outbound.id }),
-      "insufficient_stock",
+      "wrong_place",
+      /later movement/,
     );
   });
 
-  it("lets only one of two simultaneous moves take the last unit", async () => {
-    await receive(ids.manager, {
-      itemId: ids.hammer,
-      quantity: 1,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-02-02T09:00:00.000Z"),
-    });
+  it("reads as ended after its last use, also when that was corrected back and forth", async () => {
+    await place(moved, ids.kaunas, "2026-02-01T08:00:00.000Z");
+    const ended = await record("use", moved, ids.kaunas, null, "2026-02-10T08:00:00.000Z");
+    expect(await getPlacement(subject, id)).toMatchObject({ status: "ended" });
+    const undone = await correct(ids.manager, { movementId: ended.id });
+    expect(await getPlacement(subject, id)).toMatchObject({ status: "placed" });
+    await correct(ids.manager, { movementId: undone.id });
+    expect(await getPlacement(subject, id)).toMatchObject({ status: "ended" });
+  });
 
+  it("reads as not set after its first movement is corrected", async () => {
+    const first = await place(moved, ids.kaunas, "2026-02-01T08:00:00.000Z");
+    await correct(ids.manager, { movementId: first.id });
+    expect(await getPlacement(subject, id)).toMatchObject({ status: "unset" });
+    await place(moved, ids.vilnius, "2026-02-01T08:00:00.000Z");
+    expect(await getPlacement(subject, id)).toMatchObject({ locationId: ids.vilnius });
+  });
+
+  it("saves only one of two moves made at the same moment", async () => {
+    await place(moved, ids.warehouse, "2026-02-01T08:00:00.000Z");
     const results = await Promise.allSettled([
-      move(ids.manager, {
-        itemId: ids.hammer,
-        quantity: 1,
-        fromLocationId: ids.warehouse,
-        toLocationId: ids.vilnius,
-        employeeId: ids.jonas,
-      }),
-      move(ids.manager, {
-        itemId: ids.hammer,
-        quantity: 1,
-        fromLocationId: ids.warehouse,
-        toLocationId: ids.kaunas,
-        employeeId: ids.aiste,
-      }),
+      move(moved, ids.warehouse, ids.vilnius),
+      move(moved, ids.warehouse, ids.kaunas),
     ]);
-
-    const fulfilled = results.filter((result) => result.status === "fulfilled");
-    const rejected = results.filter((result) => result.status === "rejected");
-    expect(fulfilled).toHaveLength(1);
-    expect(rejected).toHaveLength(1);
-    expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(MovementError);
-    expect(((rejected[0] as PromiseRejectedResult).reason as MovementError).code).toBe(
-      "insufficient_stock",
-    );
-
-    const current = await getCurrentLocations({ itemIds: [ids.hammer] });
-    expect(current).toHaveLength(1);
-    expect(current[0]?.quantity).toBe(1);
+    const refused = results.filter((result) => result.status === "rejected");
+    expect(refused).toHaveLength(1);
+    expect(refused[0]!.reason).toBeInstanceOf(MovementError);
+    expect((await pageSubjectHistory(subject, id)).total).toBe(2);
   });
 
-  it("uses a fixed order when two movements share an effective time", async () => {
-    const effectiveAt = utc("2026-02-12T11:00:00.000Z");
-    const recordedAt = utc("2026-02-12T11:00:01.000Z");
+  it("uses the id to order movements with the same times", async () => {
+    const column = subject === "equipment" ? "item_id" : "moved_employee_id";
+    const at = new Date("2026-02-12T11:00:00.000Z");
+    const early = new Date("2026-02-01T11:00:00.000Z");
     await pool.query(
       `insert into movements
-        (id, type, item_id, quantity, from_location_id, to_location_id, employee_id,
-         effective_at, recorded_at, recorded_by, corrects_movement_id, note)
+        (id, type, ${column}, from_location_id, to_location_id, effective_at, recorded_at, recorded_by)
        values
-        ('m-receive', 'receive', ?, 1, null, ?, null, ?, ?, ?, null, null),
-        ('m-b-vilnius', 'move', ?, 1, ?, ?, ?, ?, ?, ?, null, null),
-        ('m-a-kaunas', 'move', ?, 1, ?, ?, ?, ?, ?, ?, null, null)`,
+        ('m-first', 'receive', ?, null, ?, ?, ?, ?),
+        ('m-b', 'move', ?, ?, ?, ?, ?, ?),
+        ('m-a', 'move', ?, ?, ?, ?, ?, ?)`,
       [
-        ids.hammer,
-        ids.warehouse,
-        utc("2026-02-02T09:00:00.000Z"),
-        utc("2026-02-02T09:00:01.000Z"),
-        ids.manager,
-        ids.hammer,
-        ids.kaunas,
-        ids.vilnius,
-        ids.jonas,
-        effectiveAt,
-        recordedAt,
-        ids.manager,
-        ids.hammer,
-        ids.warehouse,
-        ids.kaunas,
-        ids.aiste,
-        effectiveAt,
-        recordedAt,
-        ids.manager,
+        id, ids.warehouse, early, early, ids.manager,
+        id, ids.kaunas, ids.vilnius, at, at, ids.manager,
+        id, ids.warehouse, ids.kaunas, at, at, ids.manager,
       ],
     );
-
-    const current = await getCurrentLocations({ itemIds: [ids.hammer] });
-    expect(current).toEqual([
-      expect.objectContaining({
-        locationId: ids.vilnius,
-        employeeId: ids.jonas,
-        quantity: 1,
-      }),
-    ]);
+    expect(await getPlacement(subject, id)).toMatchObject({ locationId: ids.vilnius });
+    await move(moved, ids.vilnius, ids.warehouse, "2026-02-13T11:00:00.000Z");
   });
 
-  it("treats a calendar day as the end of that day in Europe/Vilnius", async () => {
-    await receive(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 5,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-03-28T21:59:59.999Z"),
-    });
-    await move(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 2,
-      fromLocationId: ids.warehouse,
-      toLocationId: ids.vilnius,
-      effectiveAt: utc("2026-03-28T22:00:00.000Z"),
-    });
-
-    const onMarch28 = await getLocationsOnDate("2026-03-28", { itemIds: [ids.helmet] });
-    expect(onMarch28).toEqual([
-      expect.objectContaining({ locationId: ids.warehouse, quantity: 5 }),
-    ]);
-
-    const onMarch29 = await getLocationsOnDate("2026-03-29", { itemIds: [ids.helmet] });
-    expect(onMarch29).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ locationId: ids.warehouse, quantity: 3 }),
-        expect.objectContaining({ locationId: ids.vilnius, quantity: 2 }),
-      ]),
-    );
+  it.each([
+    ["an ordinary day", "2026-03-10", "2026-03-10T21:59:59.999Z", "2026-03-10T22:00:00.000Z"],
+    ["the spring clock change", "2026-03-29", "2026-03-29T20:59:59.999Z", "2026-03-29T21:00:00.000Z"],
+    ["the autumn clock change", "2026-10-25", "2026-10-25T21:59:59.999Z", "2026-10-25T22:00:00.000Z"],
+  ])("ends a day at midnight in Vilnius on %s", async (_name, day, last, next) => {
+    await place(moved, ids.warehouse, last);
+    await move(moved, ids.warehouse, ids.vilnius, next);
+    expect(await placeOn(subject, id, day)).toBe(ids.warehouse);
   });
 
-  it("includes a late movement on the daylight-saving spring day", async () => {
-    await receive(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 5,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-03-29T20:59:59.999Z"),
-    });
-    await move(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 1,
-      fromLocationId: ids.warehouse,
-      toLocationId: ids.vilnius,
-      effectiveAt: utc("2026-03-29T21:00:00.000Z"),
-    });
+  it("refuses archived records and sites, future dates and the same site", async () => {
+    await place(moved, ids.warehouse, "2026-02-01T08:00:00.000Z");
+    const attempt = () => move(moved, ids.warehouse, ids.vilnius);
 
-    const onMarch29 = await getLocationsOnDate("2026-03-29", { itemIds: [ids.helmet] });
-    expect(onMarch29).toEqual([
-      expect.objectContaining({ locationId: ids.warehouse, quantity: 5 }),
-    ]);
-  });
-
-  it("includes a late movement on the daylight-saving autumn day", async () => {
-    await receive(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 5,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-10-25T21:59:59.999Z"),
-    });
-    await move(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 1,
-      fromLocationId: ids.warehouse,
-      toLocationId: ids.kaunas,
-      effectiveAt: utc("2026-10-25T22:00:00.000Z"),
-    });
-
-    const onOct25 = await getLocationsOnDate("2026-10-25", { itemIds: [ids.helmet] });
-    expect(onOct25).toEqual([
-      expect.objectContaining({ locationId: ids.warehouse, quantity: 5 }),
-    ]);
-  });
-
-  it("keeps an individual item in one place with quantity 1 and records the holder", async () => {
-    await receive(ids.manager, {
-      itemId: ids.hammer,
-      quantity: 1,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-02-02T09:00:00.000Z"),
-    });
+    for (const [name, rowId] of [[table, id], ["locations", ids.vilnius]]) {
+      await pool.query("update ?? set archived = 1 where id = ?", [name, rowId]);
+      await expectMovementError(attempt(), "archived");
+      await pool.query("update ?? set archived = 0 where id = ?", [name, rowId]);
+    }
+    await expectMovementError(move(moved, ids.warehouse, ids.warehouse), "same_location");
     await expectMovementError(
-      receive(ids.manager, {
-        itemId: ids.hammer,
-        quantity: 1,
-        toLocationId: ids.vilnius,
-        effectiveAt: utc("2026-02-03T09:00:00.000Z"),
-      }),
-      "individual_location",
-    );
-    await expectMovementError(
-      receive(ids.manager, {
-        itemId: ids.hammer,
-        quantity: 2,
-        toLocationId: ids.warehouse,
-        effectiveAt: utc("2026-02-03T09:00:00.000Z"),
-      }),
-      "individual_quantity",
-    );
-
-    await move(ids.manager, {
-      itemId: ids.hammer,
-      quantity: 1,
-      fromLocationId: ids.warehouse,
-      toLocationId: ids.vilnius,
-      employeeId: ids.jonas,
-      effectiveAt: utc("2026-02-12T11:10:00.000Z"),
-    });
-
-    const current = await getCurrentLocations({ itemIds: [ids.hammer] });
-    expect(current).toEqual([
-      expect.objectContaining({
-        locationId: ids.vilnius,
-        quantity: 1,
-        employeeId: ids.jonas,
-        employeeName: "Jonas Petrauskas",
-      }),
-    ]);
-  });
-
-  it("refuses archived items, locations and employees, future dates, and same-location moves", async () => {
-    await receive(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 5,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-02-01T08:00:00.000Z"),
-    });
-
-    await pool.query("update items set archived = 1 where id = ?", [ids.helmet]);
-    await expectMovementError(
-      move(ids.manager, {
-        itemId: ids.helmet,
-        quantity: 1,
-        fromLocationId: ids.warehouse,
-        toLocationId: ids.vilnius,
-      }),
-      "archived",
-    );
-    await pool.query("update items set archived = 0 where id = ?", [ids.helmet]);
-
-    await pool.query("update locations set archived = 1 where id = ?", [ids.vilnius]);
-    await expectMovementError(
-      move(ids.manager, {
-        itemId: ids.helmet,
-        quantity: 1,
-        fromLocationId: ids.warehouse,
-        toLocationId: ids.vilnius,
-      }),
-      "archived",
-    );
-    await pool.query("update locations set archived = 0 where id = ?", [ids.vilnius]);
-
-    await pool.query("update employees set archived = 1 where id = ?", [ids.jonas]);
-    await expectMovementError(
-      move(ids.manager, {
-        itemId: ids.helmet,
-        quantity: 1,
-        fromLocationId: ids.warehouse,
-        toLocationId: ids.vilnius,
-        employeeId: ids.jonas,
-      }),
-      "archived",
-    );
-    await pool.query("update employees set archived = 0 where id = ?", [ids.jonas]);
-
-    await expectMovementError(
-      move(ids.manager, {
-        itemId: ids.helmet,
-        quantity: 1,
-        fromLocationId: ids.warehouse,
-        toLocationId: ids.warehouse,
-      }),
-      "same_location",
-    );
-
-    await expectMovementError(
-      move(ids.manager, {
-        itemId: ids.helmet,
-        quantity: 1,
-        fromLocationId: ids.warehouse,
-        toLocationId: ids.vilnius,
-        effectiveAt: new Date(Date.now() + 60_000),
-      }),
+      move(moved, ids.warehouse, ids.vilnius, new Date(Date.now() + 60_000).toISOString()),
       "future_date",
     );
+    await expectMovementError(move(moved, ids.warehouse, "missing"), "not_found");
+    await expectMovementError(
+      record("move", { subject, id: "missing" }, ids.warehouse, ids.vilnius),
+      "not_found",
+    );
+  });
+});
+
+describe("equipment and the employee who has it", () => {
+  const hammer = item(ids.hammer);
+
+  it("keeps the employee optional when adding and moving", async () => {
+    await place(hammer, ids.vilnius, "2026-02-01T08:00:00.000Z", { employeeId: ids.jonas });
+    expect(await getPlacement("equipment", ids.hammer)).toMatchObject({
+      locationId: ids.vilnius,
+      holderId: ids.jonas,
+      holderName: "Jonas Petrauskas",
+    });
+    await move(hammer, ids.vilnius, ids.kaunas, "2026-02-02T08:00:00.000Z");
+    expect(await getPlacement("equipment", ids.hammer)).toMatchObject({
+      locationId: ids.kaunas,
+      holderId: null,
+    });
   });
 
-  it("refuses a return that does not go from a site to the warehouse", async () => {
-    await receive(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 5,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-02-01T08:00:00.000Z"),
+  it("clears the employee on a return and on a write-off", async () => {
+    await place(hammer, ids.vilnius, "2026-02-01T08:00:00.000Z", { employeeId: ids.jonas });
+    const returned = await record(
+      "return", hammer, ids.vilnius, ids.warehouse, "2026-02-02T08:00:00.000Z",
+      { employeeId: ids.jonas },
+    );
+    expect(returned.employeeId).toBeNull();
+    expect((await getPlacement("equipment", ids.hammer))?.holderId).toBeNull();
+
+    await move(hammer, ids.warehouse, ids.vilnius, "2026-02-03T08:00:00.000Z", {
+      employeeId: ids.jonas,
     });
-    await move(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 2,
-      fromLocationId: ids.warehouse,
-      toLocationId: ids.vilnius,
-      effectiveAt: utc("2026-02-12T11:00:00.000Z"),
+    const writtenOff = await record(
+      "use", hammer, ids.vilnius, null, "2026-02-04T08:00:00.000Z",
+      { employeeId: ids.jonas },
+    );
+    expect(writtenOff.employeeId).toBeNull();
+    expect(await getPlacement("equipment", ids.hammer)).toMatchObject({
+      status: "ended",
+      holderId: null,
     });
+  });
+
+  it("refuses an employee for equipment in the warehouse", async () => {
     await expectMovementError(
-      returnItem(ids.manager, {
-        itemId: ids.helmet,
-        quantity: 1,
-        fromLocationId: ids.vilnius,
-        toLocationId: ids.kaunas,
-      }),
+      place(hammer, ids.warehouse, undefined, { employeeId: ids.jonas }),
+      "warehouse_holder",
+    );
+    await place(hammer, ids.vilnius, "2026-02-01T08:00:00.000Z");
+    await expectMovementError(
+      move(hammer, ids.vilnius, ids.warehouse, undefined, { employeeId: ids.jonas }),
+      "warehouse_holder",
+    );
+  });
+
+  it("refuses an archived or unknown employee", async () => {
+    await pool.query("update employees set archived = 1 where id = ?", [ids.jonas]);
+    await expectMovementError(
+      place(hammer, ids.vilnius, undefined, { employeeId: ids.jonas }),
+      "archived",
+      /Jonas Petrauskas is archived/,
+    );
+    await expectMovementError(
+      place(hammer, ids.vilnius, undefined, { employeeId: "missing" }),
+      "not_found",
+    );
+  });
+
+  it("only returns equipment from a site to the warehouse", async () => {
+    await place(hammer, ids.vilnius, "2026-02-01T08:00:00.000Z");
+    await expectMovementError(
+      record("return", hammer, ids.vilnius, ids.kaunas),
       "invalid_return",
     );
   });
 
-  it("filters history, last-moved dates, and period movements without dropping corrections", async () => {
-    await receive(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 10,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-02-01T08:00:00.000Z"),
+  it("allows an employee who is set to another site", async () => {
+    await place(person(ids.jonas), ids.kaunas, "2026-02-01T08:00:00.000Z");
+    await place(hammer, ids.vilnius, "2026-02-02T08:00:00.000Z", { employeeId: ids.jonas });
+    expect(await getPlacement("equipment", ids.hammer)).toMatchObject({
+      locationId: ids.vilnius,
+      holderId: ids.jonas,
     });
-    const outbound = await move(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 4,
-      fromLocationId: ids.warehouse,
-      toLocationId: ids.vilnius,
+    expect(await getPlacement("employee", ids.jonas)).toMatchObject({
+      locationId: ids.kaunas,
+    });
+  });
+
+  it("does not move equipment when its employee moves, or the other way round", async () => {
+    await place(person(ids.jonas), ids.vilnius, "2026-02-01T08:00:00.000Z");
+    await place(hammer, ids.vilnius, "2026-02-01T09:00:00.000Z", { employeeId: ids.jonas });
+
+    await move(person(ids.jonas), ids.vilnius, ids.kaunas, "2026-02-02T08:00:00.000Z");
+    expect(await getPlacement("equipment", ids.hammer)).toMatchObject({
+      locationId: ids.vilnius,
+      holderId: ids.jonas,
+    });
+
+    await move(hammer, ids.vilnius, ids.warehouse, "2026-02-03T08:00:00.000Z");
+    expect(await getPlacement("employee", ids.jonas)).toMatchObject({
+      locationId: ids.kaunas,
+    });
+  });
+
+  it("gives equipment back to the previous employee when a move is corrected", async () => {
+    await place(hammer, ids.vilnius, "2026-02-01T08:00:00.000Z", { employeeId: ids.jonas });
+    const mistaken = await move(hammer, ids.vilnius, ids.kaunas, "2026-02-02T08:00:00.000Z", {
+      employeeId: ids.aiste,
+    });
+    const correction = await correct(ids.manager, { movementId: mistaken.id });
+    expect(correction.employeeId).toBe(ids.jonas);
+    expect(await getPlacement("equipment", ids.hammer)).toMatchObject({
+      locationId: ids.vilnius,
+      holderId: ids.jonas,
+    });
+    await correct(ids.manager, { movementId: correction.id });
+    expect(await getPlacement("equipment", ids.hammer)).toMatchObject({
+      locationId: ids.kaunas,
+      holderId: ids.aiste,
+    });
+  });
+
+  it("lists what an employee has now and had before", async () => {
+    const grinder = item(ids.grinder);
+    await place(hammer, ids.vilnius, "2026-02-01T08:00:00.000Z", { employeeId: ids.jonas });
+    await move(hammer, ids.vilnius, ids.kaunas, "2026-02-05T08:00:00.000Z", {
       employeeId: ids.jonas,
-      effectiveAt: utc("2026-02-12T11:00:00.000Z"),
     });
-    await correct(ids.manager, { movementId: outbound.id });
-
-    const siteHistory = await getSiteHistory(ids.vilnius);
-    expect(siteHistory.some((row) => row.id === outbound.id)).toBe(true);
-
-    const employeeHistory = await getEmployeeHistory(ids.jonas);
-    expect(employeeHistory.some((row) => row.employeeId === ids.jonas)).toBe(true);
-
-    const period = await getMovementsInPeriod("2026-02-01", "2026-02-28", {
-      itemIds: [ids.helmet],
+    await record("return", hammer, ids.kaunas, ids.warehouse, "2026-02-10T08:00:00.000Z");
+    await place(grinder, ids.kaunas, "2026-02-11T08:00:00.000Z", { employeeId: ids.jonas });
+    const mistaken = await place(item(ids.ladder), ids.kaunas, "2026-02-12T08:00:00.000Z", {
+      employeeId: ids.jonas,
     });
-    expect(period.map((row) => row.type)).toEqual(
-      expect.arrayContaining(["receive", "move", "correction"]),
+    await correct(ids.manager, { movementId: mistaken.id });
+
+    const now = await listPlacements("equipment", { holderId: ids.jonas });
+    expect(now.map((row) => row.id)).toEqual([ids.grinder]);
+    const before = await pagePastHoldings(ids.jonas);
+    expect(before.rows).toEqual([
+      {
+        itemId: ids.hammer,
+        inventoryNumber: "EQ-1001",
+        name: "Bosch rotary hammer",
+        from: new Date("2026-02-01T08:00:00.000Z"),
+        until: new Date("2026-02-10T08:00:00.000Z"),
+      },
+    ]);
+    expect((await pagePastHoldings(ids.aiste)).total).toBe(0);
+  });
+});
+
+describe("employee movements", () => {
+  it("has no return and no employee of its own", async () => {
+    const jonas = person(ids.jonas);
+    await place(jonas, ids.vilnius, "2026-02-01T08:00:00.000Z");
+    await expectMovementError(
+      record("return", jonas, ids.vilnius, ids.warehouse),
+      "invalid_input",
     );
+    await expectMovementError(
+      move(jonas, ids.vilnius, ids.kaunas, undefined, { employeeId: ids.aiste }),
+      "invalid_input",
+    );
+  });
 
-    const lastMoved = await getLastMovedAt([ids.helmet]);
-    expect(lastMoved[0]?.lastMovedAt?.toISOString()).toBe("2026-02-12T11:00:00.000Z");
+  it("finds both kinds of movement by employee, site, search and period", async () => {
+    await place(person(ids.jonas), ids.vilnius, "2026-02-01T08:00:00.000Z");
+    await place(item(ids.hammer), ids.vilnius, "2026-02-02T08:00:00.000Z", {
+      employeeId: ids.jonas,
+    });
+    await place(item(ids.grinder), ids.kaunas, "2026-02-03T08:00:00.000Z");
+
+    const found = async (filters: Parameters<typeof listMovements>[0]) =>
+      (await listMovements(filters)).map((row) => row.subjectName);
+    expect(await found({ employeeId: ids.jonas })).toEqual([
+      "Jonas Petrauskas",
+      "Bosch rotary hammer",
+    ]);
+    expect(await found({ locationId: ids.kaunas })).toEqual(["Makita angle grinder"]);
+    expect(await found({ search: "jonas" })).toEqual(["Jonas Petrauskas"]);
+    expect(await found({ search: "eq-1003" })).toEqual(["Makita angle grinder"]);
+    expect(await found({ from: "2026-02-02", to: "2026-02-02" })).toEqual([
+      "Bosch rotary hammer",
+    ]);
   });
 });

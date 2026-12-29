@@ -7,29 +7,28 @@ import { movementSubmissions, movements } from "@/db/schema";
 import { logActivity } from "@/lib/activity";
 import { isAuthError } from "@/lib/auth-errors";
 import { getAppTimezone } from "@/lib/env";
-import {
-  MovementError,
-  move,
-  returnItem,
-  use as recordUse,
-  type MovementRecord,
-  type MovementWriteOptions,
-} from "@/lib/movements";
+import { MovementError, recordMovement } from "@/lib/movements";
 import { requirePermission } from "@/lib/session";
+import {
+  isSubject,
+  RECORDED_TYPES,
+  subjectHref,
+  type RecordedType,
+  type Subject,
+} from "@/lib/subjects";
+import { text } from "@/lib/text";
 import { zonedDateTimeToUtc } from "./datetime";
 import { assertSameOriginRequest, CrossSiteRequestError } from "./guard";
-
-const HANDOVER_TYPES = ["move", "return", "use"] as const;
-type HandoverType = (typeof HANDOVER_TYPES)[number];
 
 const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export type RecordHandoverInput = {
   requestId: string;
+  subject: string;
+  subjectId: string;
   type: string;
-  itemId: string;
-  quantity: number | string;
-  fromLocationId: string;
+  /** Empty when the item or employee has no site yet. */
+  fromLocationId?: string | null;
   toLocationId?: string | null;
   employeeId?: string | null;
   effectiveAtLocal: string;
@@ -40,20 +39,8 @@ export type RecordHandoverResult =
   | { ok: true; movementId: string; replayed: boolean }
   | { ok: false; message: string };
 
-function isHandoverType(value: string): value is HandoverType {
-  return (HANDOVER_TYPES as readonly string[]).includes(value);
-}
-
 function asTrimmed(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
-}
-
-function parseQuantity(value: number | string): number {
-  if (typeof value === "number") return value;
-  if (typeof value === "string" && value.trim() !== "") {
-    return Number(value);
-  }
-  return Number.NaN;
 }
 
 function sleep(ms: number) {
@@ -116,148 +103,50 @@ async function movementExists(movementId: string) {
   return Boolean(row);
 }
 
-function validateInput(input: RecordHandoverInput): {
+type ParsedHandover = {
   requestId: string;
-  type: HandoverType;
-  itemId: string;
-  quantity: number;
-  fromLocationId: string;
+  subject: Subject;
+  subjectId: string;
+  type: RecordedType;
+  fromLocationId: string | null;
   toLocationId: string | null;
   employeeId: string | null;
   effectiveAt: Date;
   note: string | null;
-} {
+};
+
+/** Checks the shape of the request. `recordMovement` checks the movement itself. */
+function parseHandover(input: RecordHandoverInput): ParsedHandover {
   const requestId = asTrimmed(input.requestId);
   if (!REQUEST_ID.test(requestId)) {
-    throw new MovementError("invalid_input", "This handover is missing a request id.");
+    throw new MovementError("invalid_input", text.move.missingRequest);
+  }
+  const subject = input.subject;
+  const type = isSubject(subject)
+    ? RECORDED_TYPES[subject].find((value) => value === input.type)
+    : undefined;
+  if (!isSubject(subject) || !type) {
+    throw new MovementError("invalid_input", text.movementErrors.badType);
   }
 
-  const type = asTrimmed(input.type);
-  if (!isHandoverType(type)) {
-    throw new MovementError("invalid_input", "Choose move, return, or used.");
-  }
-
-  const itemId = asTrimmed(input.itemId);
-  if (!itemId) {
-    throw new MovementError("invalid_input", "Item is required.");
-  }
-
-  const quantity = parseQuantity(input.quantity);
-  if (!Number.isInteger(quantity) || quantity <= 0) {
-    throw new MovementError(
-      "invalid_input",
-      "Quantity must be a whole number greater than zero.",
-    );
-  }
-
-  const fromLocationId = asTrimmed(input.fromLocationId);
-  if (!fromLocationId) {
-    throw new MovementError("invalid_input", "Source location is required.");
-  }
-
-  const toLocationId = asTrimmed(input.toLocationId ?? "") || null;
-  if (type === "move" && !toLocationId) {
-    throw new MovementError("invalid_input", "Destination is required.");
-  }
-  if (type === "return" && !toLocationId) {
-    throw new MovementError("invalid_input", "Warehouse is required.");
-  }
-  if (type === "use" && toLocationId) {
-    throw new MovementError(
-      "invalid_input",
-      "Used stock does not go to another location.",
-    );
-  }
-
-  const employeeId = asTrimmed(input.employeeId ?? "") || null;
-  const local = asTrimmed(input.effectiveAtLocal);
   let effectiveAt: Date;
   try {
-    effectiveAt = zonedDateTimeToUtc(local, getAppTimezone());
+    effectiveAt = zonedDateTimeToUtc(asTrimmed(input.effectiveAtLocal), getAppTimezone());
   } catch {
-    throw new MovementError("invalid_input", "Choose a valid movement date.");
-  }
-
-  const note =
-    input.note == null ? null : typeof input.note === "string" ? input.note : null;
-  if (input.note != null && typeof input.note !== "string") {
-    throw new MovementError("invalid_input", "The note must be text.");
+    throw new MovementError("invalid_input", text.movementErrors.badDate);
   }
 
   return {
     requestId,
+    subject,
+    subjectId: asTrimmed(input.subjectId),
     type,
-    itemId,
-    quantity,
-    fromLocationId,
-    toLocationId,
-    employeeId,
+    fromLocationId: asTrimmed(input.fromLocationId) || null,
+    toLocationId: asTrimmed(input.toLocationId) || null,
+    employeeId: asTrimmed(input.employeeId) || null,
     effectiveAt,
-    note,
+    note: input.note ?? null,
   };
-}
-
-async function saveHandover(
-  actorUserId: string,
-  input: ReturnType<typeof validateInput>,
-): Promise<MovementRecord> {
-  const afterSave: MovementWriteOptions = {
-    afterSave: async (tx, record) => {
-      await logActivity(tx, {
-        actorUserId,
-        action: "movement.record",
-        entityType: "movement",
-        entityId: record.id,
-        details: {
-          type: record.type,
-          itemId: record.itemId,
-          quantity: record.quantity,
-        },
-      });
-    },
-  };
-  if (input.type === "move") {
-    return move(
-      actorUserId,
-      {
-        itemId: input.itemId,
-        quantity: input.quantity,
-        fromLocationId: input.fromLocationId,
-        toLocationId: input.toLocationId!,
-        employeeId: input.employeeId,
-        effectiveAt: input.effectiveAt,
-        note: input.note,
-      },
-      afterSave,
-    );
-  }
-  if (input.type === "return") {
-    return returnItem(
-      actorUserId,
-      {
-        itemId: input.itemId,
-        quantity: input.quantity,
-        fromLocationId: input.fromLocationId,
-        toLocationId: input.toLocationId!,
-        employeeId: input.employeeId,
-        effectiveAt: input.effectiveAt,
-        note: input.note,
-      },
-      afterSave,
-    );
-  }
-  return recordUse(
-    actorUserId,
-    {
-      itemId: input.itemId,
-      quantity: input.quantity,
-      fromLocationId: input.fromLocationId,
-      employeeId: input.employeeId,
-      effectiveAt: input.effectiveAt,
-      note: input.note,
-    },
-    afterSave,
-  );
 }
 
 export async function recordHandover(
@@ -266,12 +155,12 @@ export async function recordHandover(
   try {
     await assertSameOriginRequest();
     const actor = await requirePermission("movements.record");
-    const parsed = validateInput(input);
+    const { requestId, ...movement } = parseHandover(input);
 
-    const claim = await claimSubmission(parsed.requestId, actor.id);
+    const claim = await claimSubmission(requestId, actor.id);
     if (!claim.claimed) {
       if (claim.row?.userId && claim.row.userId !== actor.id) {
-        return { ok: false, message: "This handover is already being saved." };
+        return { ok: false, message: text.move.alreadySaving };
       }
       if (claim.row?.movementId && (await movementExists(claim.row.movementId))) {
         return {
@@ -282,19 +171,34 @@ export async function recordHandover(
       }
       return {
         ok: false,
-        message: "This handover is already being saved. Wait a moment.",
+        message: text.move.alreadySaving,
       };
     }
 
     try {
-      const record = await saveHandover(actor.id, parsed);
-      await finishSubmission(parsed.requestId, record.id);
+      const record = await recordMovement(actor.id, movement, {
+        afterSave: async (tx, saved) => {
+          await logActivity(tx, {
+            actorUserId: actor.id,
+            action: "movement.record",
+            entityType: "movement",
+            entityId: saved.id,
+            details: {
+              type: saved.type,
+              itemId: saved.itemId,
+              movedEmployeeId: saved.movedEmployeeId,
+            },
+          });
+        },
+      });
+      await finishSubmission(requestId, record.id);
       revalidatePath("/");
       revalidatePath("/move");
-      revalidatePath("/equipment");
+      for (const path of ["/equipment", "/employees", "/sites"]) revalidatePath(path);
+      revalidatePath(subjectHref(movement.subject, movement.subjectId));
       return { ok: true, movementId: record.id, replayed: false };
     } catch (error) {
-      await releaseSubmission(parsed.requestId);
+      await releaseSubmission(requestId);
       throw error;
     }
   } catch (error) {
@@ -309,7 +213,7 @@ export async function recordHandover(
     }
     return {
       ok: false,
-      message: "The handover could not be saved. Try again.",
+      message: text.move.failed,
     };
   }
 }

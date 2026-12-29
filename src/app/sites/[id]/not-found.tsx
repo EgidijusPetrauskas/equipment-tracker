@@ -1,12 +1,14 @@
 import { RecordsEmpty } from "@/components/records/page-states";
+import { text } from "@/lib/text";
 
 export default function NotFound() {
+  const words = text.sites;
   return (
     <RecordsEmpty
-      title="Site not found"
-      description="That warehouse or job site is not in the list."
+      title={words.notFoundTitle}
+      description={words.notFoundText}
       actionHref="/sites"
-      actionLabel="Back to sites"
+      actionLabel={words.backToList}
     />
   );
 }

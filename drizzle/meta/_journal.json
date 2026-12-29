@@ -43,6 +43,13 @@
       "when": 1798570800000,
       "tag": "0005_default_warehouse",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1798575751634,
+      "tag": "0006_single_items_and_employee_moves",
+      "breakpoints": true
     }
   ]
 }

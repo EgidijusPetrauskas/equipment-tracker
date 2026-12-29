@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import mysql from "mysql2/promise";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { verifyPassword } from "better-auth/crypto";
+import { replayLedger, type LedgerEvent } from "@/lib/ledger";
 
 const databaseUrl = process.env.DATABASE_URL!;
 
@@ -96,7 +97,7 @@ describe("first admin and sample data", () => {
     expect(output).not.toContain("should-not-be-logged");
   });
 
-  it("loads sample data with never-negative balances and the required movement kinds", async () => {
+  it("loads sample data that follows the movement rules and shows every kind of movement", async () => {
     execFileSync("npx", ["tsx", "src/db/seed.ts"], {
       stdio: "inherit",
       env: process.env,
@@ -115,24 +116,16 @@ describe("first admin and sample data", () => {
     expect(backdated.length).toBeGreaterThan(0);
 
     const [rows] = await pool.query<mysql.RowDataPacket[]>(
-      `select item_id as itemId, from_location_id as fromLocationId, to_location_id as toLocationId, quantity
-       from movements
-       order by effective_at, recorded_at, id`,
+      `select id, coalesce(item_id, moved_employee_id) as subjectId,
+         from_location_id as fromLocationId, to_location_id as toLocationId,
+         employee_id as employeeId, effective_at as effectiveAt, recorded_at as recordedAt
+       from movements`,
     );
-    const balances = new Map<string, number>();
-    for (const row of rows) {
-      const key = (locationId: string) => `${row.itemId}:${locationId}`;
-      if (row.fromLocationId) {
-        const next = (balances.get(key(row.fromLocationId)) ?? 0) - Number(row.quantity);
-        expect(next).toBeGreaterThanOrEqual(0);
-        balances.set(key(row.fromLocationId), next);
-      }
-      if (row.toLocationId) {
-        balances.set(
-          key(row.toLocationId),
-          (balances.get(key(row.toLocationId)) ?? 0) + Number(row.quantity),
-        );
-      }
+    const subjects = new Set(rows.map((row) => row.subjectId));
+    expect(subjects.size).toBe(8);
+    for (const subjectId of subjects) {
+      const events = rows.filter((row) => row.subjectId === subjectId) as LedgerEvent[];
+      expect(replayLedger(events).failure).toBeNull();
     }
   });
 });

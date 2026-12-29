@@ -7,7 +7,11 @@ import {
   resetDatabase,
   seedBaseRecords,
 } from "./db-fixture";
+import { correct } from "@/lib/movements";
 import { recordsHref, RECORD_PAGE_SIZE } from "@/lib/paging";
+import { pagePlacements } from "@/lib/placements";
+import { getSiteDetail, getSubjectDetail, listSites } from "@/lib/records";
+import { SUBJECTS, type Subject } from "@/lib/subjects";
 
 describe("record list and history paging", () => {
   let pool: mysql.Pool;
@@ -27,248 +31,163 @@ describe("record list and history paging", () => {
     await pool.end();
   });
 
-  async function insertItems(
+  const now = new Date("2026-01-01T00:00:00.000Z");
+  const numbered = (prefix: string, index: number) =>
+    `${prefix}-${String(index).padStart(4, "0")}`;
+
+  async function insertSubjects(
+    subject: Subject,
     count: number,
-    options?: { prefix?: string; kind?: "individual" | "quantity"; archived?: boolean },
+    options: { prefix?: string; archived?: boolean } = {},
   ) {
-    const now = new Date("2026-01-01T00:00:00.000Z");
-    const prefix = options?.prefix ?? "PG";
-    const kind = options?.kind ?? "quantity";
-    const archived = options?.archived ? 1 : 0;
-    const idOffset =
-      prefix === "IND" ? 2000 : prefix === "ARC" ? 1000 : prefix === "BAL" ? 3000 : 0;
-    const values: unknown[] = [];
-    const placeholders: string[] = [];
-    for (let i = 0; i < count; i += 1) {
-      const id = `30000000-0000-4000-8000-${String(i + idOffset).padStart(12, "0")}`;
-      placeholders.push("(?, ?, ?, ?, null, 'pcs', 1.00, ?, ?, ?)");
-      values.push(
-        id,
-        kind,
-        `${prefix}-${String(i).padStart(3, "0")}`,
-        `${prefix} item ${i}`,
-        archived,
-        now,
-        now,
-      );
-    }
+    const prefix = options.prefix ?? "PG";
+    const rows = Array.from({ length: count }, (_, index) => {
+      const key = numbered(prefix, index);
+      const shared = [options.archived ?? false, now, now];
+      return subject === "equipment"
+        ? [key, key, `${prefix} item ${index}`, ...shared]
+        : [key, `${prefix} worker ${index}`, `8600-${index}`, ...shared];
+    });
     await pool.query(
-      `insert into items
-        (id, kind, inventory_number, name, serial_number, unit, purchase_value, archived, created_at, updated_at)
-       values ${placeholders.join(",")}`,
-      values,
+      subject === "equipment"
+        ? "insert into items (id, inventory_number, name, archived, created_at, updated_at) values ?"
+        : "insert into employees (id, name, phone, archived, created_at, updated_at) values ?",
+      [rows],
     );
   }
 
-  it("pages equipment in the database and keeps search, type and archived filters", async () => {
-    await insertItems(60, { prefix: "PG", kind: "quantity" });
-    await insertItems(8, { prefix: "IND", kind: "individual" });
-    await insertItems(12, { prefix: "ARC", kind: "quantity", archived: true });
-
-    const { listEquipment } = await import("@/lib/records");
-
-    const page1 = await listEquipment({ page: 1 });
-    expect(page1.pageSize).toBe(RECORD_PAGE_SIZE);
-    expect(page1.rows).toHaveLength(RECORD_PAGE_SIZE);
-    expect(page1.total).toBeGreaterThan(RECORD_PAGE_SIZE);
-    expect(page1.page).toBe(1);
-    expect(page1.rows.every((row) => row.archived === false)).toBe(true);
-
-    const page2 = await listEquipment({ page: 2 });
-    expect(page2.page).toBe(2);
-    expect(page2.rows.length).toBeGreaterThan(0);
-    const page1Ids = new Set(page1.rows.map((row) => row.id));
-    expect(page2.rows.some((row) => page1Ids.has(row.id))).toBe(false);
-
-    const searched = await listEquipment({ search: "PG item 1", page: 1 });
-    expect(searched.total).toBeGreaterThan(0);
-    expect(searched.rows.every((row) => row.name.includes("PG item 1"))).toBe(true);
-    expect(searched.page).toBe(1);
-
-    const searchedPage2 = await listEquipment({ search: "PG-", page: 2 });
-    expect(searchedPage2.total).toBe(60);
-    expect(searchedPage2.pageCount).toBe(2);
-    expect(searchedPage2.rows).toHaveLength(10);
-    expect(searchedPage2.rows.every((row) => row.inventoryNumber.startsWith("PG-"))).toBe(
-      true,
-    );
-
-    const quantityOnly = await listEquipment({ kind: "quantity", search: "PG-", page: 1 });
-    expect(quantityOnly.total).toBe(60);
-    expect(quantityOnly.rows.every((row) => row.kind === "quantity")).toBe(true);
-
-    const individualOnly = await listEquipment({ kind: "individual", page: 1 });
-    expect(individualOnly.rows.every((row) => row.kind === "individual")).toBe(true);
-    expect(individualOnly.total).toBeGreaterThanOrEqual(8);
-
-    const archived = await listEquipment({ archived: true, search: "ARC-", page: 1 });
-    expect(archived.total).toBe(12);
-    expect(archived.rows.every((row) => row.archived)).toBe(true);
-
-    const pastEnd = await listEquipment({ search: "PG-", page: 9 });
-    expect(pastEnd.page).toBe(2);
-    expect(pastEnd.rows).toHaveLength(10);
-  });
-
-  it("loads balances only for the equipment on the current page", async () => {
-    await insertItems(55, { prefix: "BAL", kind: "quantity" });
-    const now = new Date("2026-02-01T08:00:00.000Z");
+  /** Puts the first `count` numbered records at a site. */
+  async function placeNumbered(subject: Subject, count: number, siteId: string) {
+    const column = subject === "equipment" ? "item_id" : "moved_employee_id";
     await pool.query(
       `insert into movements
-        (id, type, item_id, quantity, from_location_id, to_location_id, employee_id,
-         effective_at, recorded_at, recorded_by, corrects_movement_id, note)
-       values (?, 'receive', ?, 4, null, ?, null, ?, ?, ?, null, null)`,
+        (id, type, ${column}, to_location_id, effective_at, recorded_at, recorded_by) values ?`,
       [
-        "bal-receive-0001",
-        "30000000-0000-4000-8000-000000003000",
-        ids.warehouse,
-        now,
-        now,
-        ids.manager,
-      ],
-    );
-
-    const { listEquipment } = await import("@/lib/records");
-    const page1 = await listEquipment({ search: "BAL-", page: 1 });
-    const first = page1.rows.find(
-      (row) => row.id === "30000000-0000-4000-8000-000000003000",
-    );
-    expect(first?.totalQuantity).toBe(4);
-    expect(page1.rows).toHaveLength(50);
-
-    const page2 = await listEquipment({ search: "BAL-", page: 2 });
-    expect(page2.rows).toHaveLength(5);
-    expect(page2.rows.every((row) => row.totalQuantity === 0)).toBe(true);
-  });
-
-  it("pages sites and employees with search and the archived view", async () => {
-    const now = new Date("2026-01-01T00:00:00.000Z");
-    for (let i = 0; i < 55; i += 1) {
-      await pool.query(
-        `insert into locations (id, kind, name, address, archived, created_at, updated_at)
-         values (?, 'site', ?, ?, 0, ?, ?)`,
-        [
-          `40000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
-          `Paged site ${String(i).padStart(2, "0")}`,
-          `Street ${i}`,
+        Array.from({ length: count }, (_, index) => [
+          `${subject}-${index}`,
+          "receive",
+          numbered("PG", index),
+          siteId,
           now,
           now,
-        ],
-      );
-      await pool.query(
-        `insert into employees (id, name, phone, archived, created_at, updated_at)
-         values (?, ?, ?, 0, ?, ?)`,
-        [
-          `50000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
-          `Paged worker ${String(i).padStart(2, "0")}`,
-          `8600${String(i).padStart(4, "0")}`,
-          now,
-          now,
-        ],
-      );
-    }
-    await pool.query(
-      `insert into locations (id, kind, name, address, archived, created_at, updated_at)
-       values ('40000000-0000-4000-8000-000000000099', 'site', 'Archived paged site', null, 1, ?, ?)`,
-      [now, now],
-    );
-    await pool.query(
-      `insert into employees (id, name, phone, archived, created_at, updated_at)
-       values ('50000000-0000-4000-8000-000000000099', 'Archived paged worker', null, 1, ?, ?)`,
-      [now, now],
-    );
-
-    const { listEmployees, listSites } = await import("@/lib/records");
-    const sites = await listSites({ search: "Paged site", page: 1 });
-    expect(sites.total).toBe(55);
-    expect(sites.rows).toHaveLength(50);
-    expect(sites.rows.every((row) => row.name.startsWith("Paged site"))).toBe(true);
-
-    const sitesPage2 = await listSites({ search: "Paged site", page: 2 });
-    expect(sitesPage2.rows).toHaveLength(5);
-
-    const archivedSites = await listSites({ archived: true, search: "Archived paged" });
-    expect(archivedSites.total).toBe(1);
-    expect(archivedSites.rows[0]?.archived).toBe(true);
-
-    const employees = await listEmployees({ search: "Paged worker", page: 2 });
-    expect(employees.total).toBe(55);
-    expect(employees.page).toBe(2);
-    expect(employees.rows).toHaveLength(5);
-
-    const archivedEmployees = await listEmployees({
-      archived: true,
-      search: "Archived paged",
-    });
-    expect(archivedEmployees.total).toBe(1);
-  });
-
-  it("pages long item history and keeps a correction with its original", async () => {
-    const itemId = "30000000-0000-4000-8000-000000000077";
-    const now = new Date("2026-01-01T00:00:00.000Z");
-    await pool.query(
-      `insert into items
-        (id, kind, inventory_number, name, serial_number, unit, purchase_value, archived, created_at, updated_at)
-       values (?, 'quantity', 'HIST-001', 'History item', null, 'pcs', 1.00, 0, ?, ?)`,
-      [itemId, now, now],
-    );
-
-    for (let i = 0; i < 55; i += 1) {
-      const effective = new Date(Date.UTC(2026, 1, 1, 8, 0, 0) + i * 1000);
-      await pool.query(
-        `insert into movements
-          (id, type, item_id, quantity, from_location_id, to_location_id, employee_id,
-           effective_at, recorded_at, recorded_by, corrects_movement_id, note)
-         values (?, 'receive', ?, 1, null, ?, null, ?, ?, ?, null, null)`,
-        [
-          `hist-${String(i).padStart(4, "0")}`,
-          itemId,
-          ids.warehouse,
-          effective,
-          effective,
           ids.manager,
-        ],
-      );
-    }
-
-    await pool.query(
-      `insert into movements
-        (id, type, item_id, quantity, from_location_id, to_location_id, employee_id,
-         effective_at, recorded_at, recorded_by, corrects_movement_id, note)
-       values ('hist-corr-054', 'correction', ?, 1, ?, null, null, ?, ?, ?, 'hist-0054', 'Undo last receive')`,
-      [
-        itemId,
-        ids.warehouse,
-        new Date(Date.UTC(2026, 1, 1, 8, 0, 54)),
-        new Date("2026-03-01T00:00:00.000Z"),
-        ids.manager,
+        ]),
       ],
     );
+  }
 
-    const { getEquipmentDetail, getSiteDetail } = await import("@/lib/records");
-    const detail = await getEquipmentDetail(itemId, { historyPage: 1 });
-    expect(detail?.history.total).toBe(55);
-    expect(detail?.history.pageCount).toBe(2);
-    const originals = detail?.history.rows.filter((row) => row.type !== "correction") ?? [];
-    expect(originals).toHaveLength(50);
-    expect(originals[0]?.id).toBe("hist-0054");
-    expect(detail?.history.rows.some((row) => row.id === "hist-corr-054")).toBe(true);
+  describe.each(SUBJECTS)("%s list", (subject) => {
+    it("pages with search and the archived view", async () => {
+      await insertSubjects(subject, 60);
+      await insertSubjects(subject, 12, { prefix: "ARC", archived: true });
 
-    const page2 = await getEquipmentDetail(itemId, { historyPage: 2 });
-    expect(page2?.history.rows.filter((row) => row.type !== "correction")).toHaveLength(5);
-    expect(page2?.history.rows.some((row) => row.id === "hist-corr-054")).toBe(false);
+      const first = await pagePlacements(subject, { archived: false, search: "PG " }, 1);
+      expect(first).toMatchObject({ total: 60, page: 1, pageCount: 2 });
+      expect(first.rows).toHaveLength(RECORD_PAGE_SIZE);
+      const second = await pagePlacements(subject, { archived: false, search: "PG " }, 2);
+      expect(second.rows).toHaveLength(10);
+      const seen = new Set([...first.rows, ...second.rows].map((row) => row.id));
+      expect(seen.size).toBe(60);
 
-    const site = await getSiteDetail(ids.warehouse, { historyPage: 1, contentsPage: 1 });
-    expect(site?.history.total).toBeGreaterThan(50);
-    expect(
-      site?.history.rows.filter((row) => row.type !== "correction").length,
-    ).toBeLessThanOrEqual(50);
+      const pastEnd = await pagePlacements(subject, { archived: false, search: "PG " }, 9);
+      expect(pastEnd.page).toBe(2);
+      const archived = await pagePlacements(subject, { archived: true }, 1);
+      expect(archived.total).toBe(12);
+      expect(archived.rows.every((row) => row.archived)).toBe(true);
+    });
+
+    it("shows and filters by site across pages", async () => {
+      await insertSubjects(subject, 60);
+      await placeNumbered(subject, 55, ids.vilnius);
+
+      const there = await pagePlacements(subject, { archived: false, place: ids.vilnius }, 2);
+      expect(there).toMatchObject({ total: 55, page: 2 });
+      expect(there.rows).toHaveLength(5);
+      expect(there.rows.every((row) => row.locationName === "Vilnius office renovation")).toBe(true);
+      const nowhere = await pagePlacements(
+        subject,
+        { archived: false, place: "none", search: "PG " },
+        1,
+      );
+      expect(nowhere.total).toBe(5);
+      expect(
+        (await pagePlacements(subject, { archived: false, place: ids.kaunas }, 1)).total,
+      ).toBe(0);
+    });
+  });
+
+  it("pages sites with search and the archived view", async () => {
+    await pool.query(
+      "insert into locations (id, kind, name, address, archived, created_at, updated_at) values ?",
+      [
+        Array.from({ length: 56 }, (_, index) => [
+          numbered("site", index),
+          "site",
+          `Paged site ${index}`,
+          `Street ${index}`,
+          index === 55,
+          now,
+          now,
+        ]),
+      ],
+    );
+    expect(await listSites({ search: "Paged site" })).toMatchObject({ total: 55, pageCount: 2 });
+    expect((await listSites({ search: "paged site", page: 2 })).rows).toHaveLength(5);
+    expect((await listSites({ search: "Street 7" })).rows[0]?.name).toBe("Paged site 7");
+    expect((await listSites({ archived: true })).rows.map((row) => row.name)).toEqual([
+      "Paged site 55",
+    ]);
+    expect((await listSites({})).rows[0]?.kind).toBe("warehouse");
+  });
+
+  it("pages the equipment and employees at a site separately", async () => {
+    for (const subject of SUBJECTS) await insertSubjects(subject, 60);
+    await placeNumbered("equipment", 52, ids.vilnius);
+    await placeNumbered("employee", 51, ids.vilnius);
+    const site = await getSiteDetail(ids.vilnius, { equipment: 2, employees: 1 });
+    expect(site?.equipment).toMatchObject({ total: 52, page: 2 });
+    expect(site?.equipment.rows).toHaveLength(2);
+    expect(site?.employees).toMatchObject({ total: 51, page: 1 });
+    expect(site?.employees.rows).toHaveLength(50);
+  });
+
+  it("pages a long history and keeps a correction with its original", async () => {
+    const at = (index: number) => new Date(Date.UTC(2026, 1, 1, 8) + index * 60_000);
+    const placeAt = (index: number) => (index % 2 === 0 ? ids.warehouse : ids.vilnius);
+    await pool.query(
+      `insert into movements
+        (id, type, item_id, from_location_id, to_location_id, effective_at, recorded_at, recorded_by) values ?`,
+      [
+        Array.from({ length: 55 }, (_, index) => [
+          numbered("hist", index),
+          index === 0 ? "receive" : "move",
+          ids.hammer,
+          index === 0 ? null : placeAt(index - 1),
+          placeAt(index),
+          at(index),
+          at(index),
+          ids.manager,
+        ]),
+      ],
+    );
+    await correct(ids.manager, { movementId: numbered("hist", 54), note: "Undo the last move" });
+
+    const originals = (rows: { type: string; id: string }[]) =>
+      rows.filter((row) => row.type !== "correction");
+    const first = (await getSubjectDetail("equipment", ids.hammer, { history: 1 }))!.history;
+    expect(first).toMatchObject({ total: 55, pageCount: 2 });
+    expect(originals(first.rows)).toHaveLength(50);
+    expect(originals(first.rows)[0]?.id).toBe(numbered("hist", 54));
+    expect(first.rows.some((row) => row.note === "Undo the last move")).toBe(true);
+    const second = (await getSubjectDetail("equipment", ids.hammer, { history: 2 }))!.history;
+    expect(second.rows).toHaveLength(5);
+    expect(originals(second.rows)).toHaveLength(5);
   });
 
   it("builds list links that drop the page when filters change", () => {
     expect(
-      recordsHref("/equipment", { q: "drill", kind: "quantity", view: "archived" }),
-    ).toBe("/equipment?q=drill&kind=quantity&view=archived");
+      recordsHref("/equipment", { q: "drill", site: "abc", view: "archived" }),
+    ).toBe("/equipment?q=drill&site=abc&view=archived");
     expect(recordsHref("/equipment", { q: "drill", page: 1 })).toBe(
       "/equipment?q=drill",
     );

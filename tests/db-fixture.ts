@@ -11,8 +11,8 @@ export const ids = {
   jonas: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
   aiste: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
   hammer: "10000000-0000-4000-8000-000000000001",
-  helmet: "10000000-0000-4000-8000-000000000003",
-  cable: "10000000-0000-4000-8000-000000000004",
+  grinder: "10000000-0000-4000-8000-000000000003",
+  ladder: "10000000-0000-4000-8000-000000000004",
 };
 
 export async function resetDatabase() {
@@ -105,12 +105,12 @@ export async function seedBaseRecords(pool: mysql.Pool) {
   );
   await pool.query(
     `insert into items
-      (id, kind, inventory_number, name, serial_number, unit, purchase_value, archived, created_at, updated_at)
+      (id, inventory_number, name, serial_number, purchase_value, archived, created_at, updated_at)
      values
-      (?, 'individual', 'EQ-1001', 'Bosch rotary hammer', 'GBH-220-19', 'pcs', 289.00, 0, ?, ?),
-      (?, 'quantity', 'EQ-2001', 'Safety helmet', null, 'pcs', 18.00, 0, ?, ?),
-      (?, 'quantity', 'EQ-2002', 'Power cable', null, 'm', 1.40, 0, ?, ?)`,
-    [ids.hammer, now, now, ids.helmet, now, now, ids.cable, now, now],
+      (?, 'EQ-1001', 'Bosch rotary hammer', 'GBH-220-19', 289.00, 0, ?, ?),
+      (?, 'EQ-1003', 'Makita angle grinder', null, 96.00, 0, ?, ?),
+      (?, 'EQ-1005', 'Aluminium ladder', null, 120.40, 0, ?, ?)`,
+    [ids.hammer, now, now, ids.grinder, now, now, ids.ladder, now, now],
   );
 }
 

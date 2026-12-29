@@ -1,12 +1,14 @@
 import { RecordsEmpty } from "@/components/records/page-states";
+import { text } from "@/lib/text";
 
 export default function NotFound() {
+  const words = text.subjects.equipment;
   return (
     <RecordsEmpty
-      title="Equipment not found"
-      description="That item is not in the equipment list."
+      title={words.notFoundTitle}
+      description={words.notFoundText}
       actionHref="/equipment"
-      actionLabel="Back to equipment"
+      actionLabel={words.backToList}
     />
   );
 }

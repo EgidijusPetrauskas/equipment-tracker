@@ -8,9 +8,14 @@ export type PageResult<T> = {
   pageCount: number;
 };
 
-export function parsePage(value: unknown): number {
-  const raw = Array.isArray(value) ? value[0] : value;
-  const page = Number(raw);
+export type SearchParams = Record<string, string | string[] | undefined>;
+
+export function firstValue(value: string | string[] | undefined): string {
+  return (Array.isArray(value) ? value[0] : value) ?? "";
+}
+
+export function parsePage(value: string | string[] | undefined): number {
+  const page = Number(firstValue(value));
   if (!Number.isInteger(page) || page < 1) return 1;
   return page;
 }
@@ -44,12 +49,7 @@ export function recordsHref(
     if (value == null) continue;
     const text = String(value).trim();
     if (!text) continue;
-    if (key === "page" && text === "1") continue;
-    if (key === "historyPage" && text === "1") continue;
-    if (key === "contentsPage" && text === "1") continue;
-    if (key === "holdingsPage" && text === "1") continue;
-    if (key === "kind" && text === "all") continue;
-    if (key === "view" && text !== "archived") continue;
+    if (/page$/i.test(key) && text === "1") continue;
     search.set(key, text);
   }
   const query = search.toString();

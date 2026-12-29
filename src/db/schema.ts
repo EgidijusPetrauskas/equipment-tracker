@@ -182,11 +182,9 @@ export const items = mysqlTable(
   "items",
   {
     id: varchar("id", { length: 36 }).primaryKey(),
-    kind: mysqlEnum("kind", ["individual", "quantity"]).notNull(),
     inventoryNumber: varchar("inventory_number", { length: 64 }).notNull(),
     name: varchar("name", { length: 255 }).notNull(),
     serialNumber: varchar("serial_number", { length: 128 }),
-    unit: varchar("unit", { length: 32 }).notNull().default("pcs"),
     purchaseValue: decimal("purchase_value", { precision: 12, scale: 2 }),
     archived: boolean("archived").notNull().default(false),
     createdAt: utcDateTime("created_at").notNull(),
@@ -194,7 +192,7 @@ export const items = mysqlTable(
   },
   (table) => [
     uniqueIndex("items_inventory_number_uidx").on(table.inventoryNumber),
-    index("items_kind_archived_idx").on(table.kind, table.archived),
+    index("items_archived_idx").on(table.archived),
     index("items_name_idx").on(table.name),
     check(
       "items_purchase_value_non_negative",
@@ -203,6 +201,10 @@ export const items = mysqlTable(
   ],
 );
 
+/**
+ * One row moves one subject: an item (`itemId`) or an employee (`movedEmployeeId`), never both.
+ * `employeeId` is only for items. It is the person who has the item after the movement.
+ */
 export const movements = mysqlTable(
   "movements",
   {
@@ -214,10 +216,10 @@ export const movements = mysqlTable(
       "use",
       "correction",
     ]).notNull(),
-    itemId: varchar("item_id", { length: 36 })
-      .notNull()
-      .references(() => items.id, { onDelete: "restrict" }),
-    quantity: int("quantity").notNull(),
+    itemId: varchar("item_id", { length: 36 }).references(() => items.id, {
+      onDelete: "restrict",
+    }),
+    movedEmployeeId: varchar("moved_employee_id", { length: 36 }),
     fromLocationId: varchar("from_location_id", { length: 36 }).references(
       () => locations.id,
       { onDelete: "restrict" },
@@ -246,30 +248,17 @@ export const movements = mysqlTable(
       table.recordedAt,
       table.id,
     ),
-    index("movements_item_to_asof_idx").on(
-      table.itemId,
-      table.toLocationId,
+    index("movements_moved_employee_ledger_idx").on(
+      table.movedEmployeeId,
       table.effectiveAt,
-      table.quantity,
-    ),
-    index("movements_item_from_asof_idx").on(
-      table.itemId,
-      table.fromLocationId,
-      table.effectiveAt,
-      table.quantity,
+      table.recordedAt,
+      table.id,
     ),
     index("movements_effective_at_idx").on(table.effectiveAt),
     index("movements_period_order_idx").on(
       table.effectiveAt,
       table.recordedAt,
       table.id,
-    ),
-    index("movements_last_holder_idx").on(
-      table.effectiveAt,
-      table.itemId,
-      table.recordedAt,
-      table.id,
-      table.employeeId,
     ),
     index("movements_recorded_at_idx").on(table.recordedAt),
     index("movements_from_location_idx").on(table.fromLocationId),
@@ -282,7 +271,19 @@ export const movements = mysqlTable(
       columns: [table.correctsMovementId],
       foreignColumns: [table.id],
     }).onDelete("restrict"),
-    check("movements_quantity_positive", sql`${table.quantity} > 0`),
+    foreignKey({
+      name: "movements_moved_employee_id_employees_id_fk",
+      columns: [table.movedEmployeeId],
+      foreignColumns: [employees.id],
+    }).onDelete("restrict"),
+    check(
+      "movements_one_subject",
+      sql`(${table.itemId} is null) <> (${table.movedEmployeeId} is null)`,
+    ),
+    check(
+      "movements_holder_only_for_items",
+      sql`${table.movedEmployeeId} is null or ${table.employeeId} is null`,
+    ),
     check(
       "movements_receive_from_empty",
       sql`${table.type} <> 'receive' or ${table.fromLocationId} is null`,

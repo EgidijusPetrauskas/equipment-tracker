@@ -12,15 +12,14 @@ import {
   requireAdminPage,
   requireAppPage,
 } from "@/lib/session";
-import { receive } from "@/lib/movements";
 import {
   clearAppTables,
   ids,
   openPool,
   resetDatabase,
   seedBaseRecords,
-  utc,
 } from "./db-fixture";
+import { item, place } from "./movement-helpers";
 
 const headerState = {
   current: new Headers(),
@@ -211,18 +210,7 @@ describe("direct access control", () => {
       role: "admin",
       password: "admin-password",
     });
-    await receive(ids.manager, {
-      itemId: ids.hammer,
-      quantity: 1,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-02-02T09:00:00.000Z"),
-    });
-    await receive(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 8,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-02-01T08:00:00.000Z"),
-    });
+    await place(item(ids.hammer), ids.warehouse, "2026-02-02T09:00:00.000Z");
   });
 
   afterAll(async () => {
@@ -293,7 +281,7 @@ describe("direct access control", () => {
     await expect(requireAppPage()).resolves.toMatchObject({ role: "manager" });
     await expect(requireAdminPage()).rejects.toThrow("REDIRECT:/");
     await expect(loadRecordsViewer()).resolves.toMatchObject({
-      canWriteEquipment: true,
+      canWrite: { equipment: true },
       canRecordMovements: true,
     });
 
@@ -301,7 +289,7 @@ describe("direct access control", () => {
     await expect(requireAppPage()).resolves.toMatchObject({ role: "accountant" });
     await expect(requireAdminPage()).rejects.toThrow("REDIRECT:/");
     await expect(loadRecordsViewer()).resolves.toMatchObject({
-      canWriteEquipment: false,
+      canWrite: { equipment: false, employee: false, site: false },
       canRecordMovements: false,
       canCorrectMovements: false,
     });
@@ -324,60 +312,43 @@ describe("direct access control", () => {
 
   it("checks every server action without a session and as each role", async () => {
     const cookies = await cookiesForRoles(pool);
-    const equipment = await import("@/app/equipment/actions");
+    const records = await import("@/lib/subject-actions");
     const sites = await import("@/app/sites/actions");
-    const employees = await import("@/app/employees/actions");
     const move = await import("@/app/move/actions");
     const admin = await import("@/app/admin/actions");
 
+    const newItem = (inventoryNumber: string) =>
+      form({ inventoryNumber, name: "Access drill", toLocationId: ids.warehouse });
+    const handover = () =>
+      move.recordHandover({
+        requestId: crypto.randomUUID(),
+        subject: "equipment",
+        subjectId: ids.hammer,
+        type: "move",
+        fromLocationId: ids.warehouse,
+        toLocationId: ids.vilnius,
+        effectiveAtLocal: "2026-02-03T10:00",
+      });
+
     const writeActions = [
-      () =>
-        equipment.createEquipmentAction(
-          form({
-            kind: "individual",
-            inventoryNumber: "EQ-7777",
-            name: "Access drill",
-          }),
-        ),
-      () =>
-        equipment.updateEquipmentAction(
-          ids.hammer,
-          form({ inventoryNumber: "EQ-1001", name: "Bosch rotary hammer" }),
-        ),
-      () =>
-        equipment.receiveStockAction(
-          ids.helmet,
-          form({ toLocationId: ids.warehouse, quantity: "1" }),
-        ),
-      () => equipment.archiveEquipmentAction(ids.cable),
-      () => equipment.restoreEquipmentAction(ids.cable),
-      () => equipment.deleteEquipmentAction(ids.cable),
-      () =>
-        equipment.correctMovementAction(
-          form({ movementId: "missing", itemId: ids.hammer }),
-        ),
+      () => records.createSubjectAction("equipment", newItem("EQ-7777")),
+      () => records.updateSubjectAction("equipment", ids.hammer, newItem("EQ-1001")),
+      () => records.archiveSubjectAction("equipment", ids.ladder),
+      () => records.restoreSubjectAction("equipment", ids.ladder),
+      () => records.correctMovementAction("missing", ""),
       () => sites.createSiteAction(form({ name: "Access site" })),
-      () =>
-        sites.updateSiteAction(ids.vilnius, form({ name: "Vilnius office renovation" })),
+      () => sites.updateSiteAction(ids.vilnius, form({ name: "Vilnius office renovation" })),
       () => sites.archiveSiteAction(ids.kaunas),
       () => sites.restoreSiteAction(ids.kaunas),
-      () => sites.deleteSiteAction(ids.kaunas),
-      () => employees.createEmployeeAction(form({ name: "Access Employee" })),
       () =>
-        employees.updateEmployeeAction(ids.jonas, form({ name: "Jonas Petrauskas" })),
-      () => employees.archiveEmployeeAction(ids.aiste),
-      () => employees.restoreEmployeeAction(ids.aiste),
-      () => employees.deleteEmployeeAction(ids.aiste),
-      () =>
-        move.recordHandover({
-          requestId: crypto.randomUUID(),
-          type: "move",
-          itemId: ids.hammer,
-          quantity: 1,
-          fromLocationId: ids.warehouse,
-          toLocationId: ids.vilnius,
-          effectiveAtLocal: "2026-02-03T10:00",
-        }),
+        records.createSubjectAction(
+          "employee",
+          form({ name: "Access Employee", toLocationId: ids.vilnius }),
+        ),
+      () => records.updateSubjectAction("employee", ids.jonas, form({ name: "Jonas" })),
+      () => records.archiveSubjectAction("employee", ids.aiste),
+      () => records.restoreSubjectAction("employee", ids.aiste),
+      handover,
     ];
 
     const adminActions = [
@@ -413,41 +384,13 @@ describe("direct access control", () => {
     await expectRefused(cookies.disabled, [...writeActions, ...adminActions]);
 
     asCookie(cookies.manager, "cross-site");
-    expect(
-      await equipment.createEquipmentAction(
-        form({
-          kind: "individual",
-          inventoryNumber: "EQ-8888",
-          name: "Cross site drill",
-        }),
-      ),
-    ).toMatchObject({ ok: false });
-    expect(
-      (
-        await move.recordHandover({
-          requestId: crypto.randomUUID(),
-          type: "move",
-          itemId: ids.hammer,
-          quantity: 1,
-          fromLocationId: ids.warehouse,
-          toLocationId: ids.vilnius,
-          effectiveAtLocal: "2026-02-03T10:00",
-        })
-      ).ok,
-    ).toBe(false);
+    for (const action of writeActions) {
+      expect((await action()).ok).toBe(false);
+    }
 
     asCookie(cookies.manager);
-    expect(
-      (
-        await equipment.createEquipmentAction(
-          form({
-            kind: "individual",
-            inventoryNumber: "EQ-7777",
-            name: "Access drill",
-          }),
-        )
-      ).ok,
-    ).toBe(true);
+    expect((await records.createSubjectAction("equipment", newItem("EQ-7777"))).ok).toBe(true);
+    expect((await handover()).ok).toBe(true);
 
     asCookie(cookies.admin);
     expect(
@@ -493,14 +436,14 @@ describe("direct access control", () => {
     asCookie(cookies.accountant);
     await expect(requireAppPage()).resolves.toMatchObject({ role: "accountant" });
     await expect(loadRecordsViewer()).resolves.toMatchObject({
-      canWriteEquipment: false,
+      canWrite: { equipment: false },
     });
     await expect(requireAdminPage()).rejects.toThrow("REDIRECT:/");
 
     asCookie(cookies.manager);
     await expect(requireAppPage()).resolves.toMatchObject({ role: "manager" });
     await expect(loadRecordsViewer()).resolves.toMatchObject({
-      canWriteEquipment: true,
+      canWrite: { equipment: true },
     });
     await expect(requireAdminPage()).rejects.toThrow("REDIRECT:/");
 

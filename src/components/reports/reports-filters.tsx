@@ -2,153 +2,156 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import type { FilterOption, ReportFilterOptions } from "@/app/reports/data";
+import { reportsExportHref, reportsPageHref, type ReportQuery } from "@/app/reports/params";
+import { NativeSelect } from "@/components/native-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { FilterOption } from "@/app/reports/data";
-import type { ReportQuery } from "@/app/reports/params";
-import { reportsExportHref, reportsPageHref } from "@/app/reports/params";
+import { text } from "@/lib/text";
+
+const words = text.reports;
+
+function FilterField({
+  id,
+  label,
+  children,
+}: {
+  id: string;
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="grid content-start gap-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      {children}
+    </div>
+  );
+}
+
+function FilterSelect({
+  id,
+  label,
+  all,
+  options,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  all: string;
+  options: FilterOption[];
+  value: string | null;
+  onChange: (value: string | null) => void;
+}) {
+  return (
+    <FilterField id={id} label={label}>
+      <NativeSelect
+        id={id}
+        value={value ?? ""}
+        onChange={(event) => onChange(event.target.value || null)}
+      >
+        <option value="">{all}</option>
+        {options.map((option) => (
+          <option key={option.id} value={option.id}>
+            {option.archived ? text.common.archivedOption(option.name) : option.name}
+          </option>
+        ))}
+      </NativeSelect>
+    </FilterField>
+  );
+}
 
 export function ReportsFilters({
   query,
-  locations,
-  employees,
+  options,
 }: {
   query: ReportQuery;
-  locations: FilterOption[];
-  employees: FilterOption[];
+  options: ReportFilterOptions;
 }) {
   const router = useRouter();
-  const [date, setDate] = useState(query.date);
-  const [from, setFrom] = useState(query.from);
-  const [to, setTo] = useState(query.to);
-  const [locationId, setLocationId] = useState(query.locationId ?? "");
-  const [employeeId, setEmployeeId] = useState(query.employeeId ?? "");
-  const [kind, setKind] = useState(query.kind ?? "");
-  const [search, setSearch] = useState(query.search);
-
-  function currentQuery(): ReportQuery {
-    return {
-      date,
-      from,
-      to,
-      locationId: locationId || null,
-      employeeId: employeeId || null,
-      kind: kind === "individual" || kind === "quantity" ? kind : null,
-      search: search.trim(),
-    };
-  }
+  const [draft, setDraft] = useState(query);
+  const update = (patch: Partial<ReportQuery>) =>
+    setDraft((current) => ({ ...current, ...patch }));
+  const ready = { ...draft, search: draft.search.trim() };
 
   return (
     <form
-      className="grid gap-3 rounded-xl border bg-card p-4 md:grid-cols-2 lg:grid-cols-4"
+      className="grid gap-4 rounded-xl border bg-card p-4 md:grid-cols-2 lg:grid-cols-3"
       onSubmit={(event) => {
         event.preventDefault();
-        router.push(reportsPageHref(currentQuery()));
+        router.push(reportsPageHref(ready));
       }}
     >
-      <div className="grid gap-1.5">
-        <Label htmlFor="report-date">Locations on date</Label>
+      <FilterField id="report-date" label={words.date}>
         <Input
           id="report-date"
           type="date"
-          value={date}
-          onChange={(event) => setDate(event.target.value)}
+          className="h-11"
+          value={draft.date}
+          onChange={(event) => update({ date: event.target.value })}
           required
         />
-        <p className="text-xs text-muted-foreground">
-          Shows where everything was at the end of this day.
-        </p>
-      </div>
-      <div className="grid gap-1.5">
-        <Label htmlFor="report-from">Movements from</Label>
+        <p className="text-xs text-muted-foreground">{words.dateHelp}</p>
+      </FilterField>
+      <FilterField id="report-from" label={words.from}>
         <Input
           id="report-from"
           type="date"
-          value={from}
-          onChange={(event) => setFrom(event.target.value)}
+          className="h-11"
+          value={draft.from}
+          onChange={(event) => update({ from: event.target.value })}
           required
         />
-      </div>
-      <div className="grid gap-1.5">
-        <Label htmlFor="report-to">Movements to</Label>
+      </FilterField>
+      <FilterField id="report-to" label={words.to}>
         <Input
           id="report-to"
           type="date"
-          value={to}
-          onChange={(event) => setTo(event.target.value)}
+          className="h-11"
+          value={draft.to}
+          onChange={(event) => update({ to: event.target.value })}
           required
         />
-      </div>
-      <div className="grid gap-1.5">
-        <Label htmlFor="report-search">Search</Label>
+      </FilterField>
+      <FilterField id="report-search" label={words.search}>
         <Input
           id="report-search"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Name, number, serial"
+          className="h-11"
+          value={draft.search}
+          onChange={(event) => update({ search: event.target.value })}
+          placeholder={words.searchPlaceholder}
         />
-      </div>
-      <div className="grid gap-1.5">
-        <Label htmlFor="report-location">Location</Label>
-        <select
-          id="report-location"
-          className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm"
-          value={locationId}
-          onChange={(event) => setLocationId(event.target.value)}
-        >
-          <option value="">All locations</option>
-          {locations.map((location) => (
-            <option key={location.id} value={location.id}>
-              {location.name}
-              {location.archived ? " (archived)" : ""}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="grid gap-1.5">
-        <Label htmlFor="report-employee">Employee</Label>
-        <select
-          id="report-employee"
-          className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm"
-          value={employeeId}
-          onChange={(event) => setEmployeeId(event.target.value)}
-        >
-          <option value="">All employees</option>
-          {employees.map((employee) => (
-            <option key={employee.id} value={employee.id}>
-              {employee.name}
-              {employee.archived ? " (archived)" : ""}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="grid gap-1.5">
-        <Label htmlFor="report-kind">Item kind</Label>
-        <select
-          id="report-kind"
-          className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm"
-          value={kind}
-          onChange={(event) => setKind(event.target.value)}
-        >
-          <option value="">All items</option>
-          <option value="individual">Individual items</option>
-          <option value="quantity">Quantity items</option>
-        </select>
-      </div>
-      <div className="flex flex-col justify-end gap-2 sm:flex-row lg:col-span-1">
-        <Button type="submit" className="w-full sm:w-auto">
-          Show report
+      </FilterField>
+      <FilterSelect
+        id="report-location"
+        label={words.location}
+        all={words.allLocations}
+        options={options.locations}
+        value={draft.locationId}
+        onChange={(locationId) => update({ locationId })}
+      />
+      <FilterSelect
+        id="report-employee"
+        label={words.employee}
+        all={words.allEmployees}
+        options={options.employees}
+        value={draft.employeeId}
+        onChange={(employeeId) => update({ employeeId })}
+      />
+      <div className="flex flex-col gap-2 sm:flex-row md:col-span-full">
+        <Button type="submit" className="h-11 px-4">
+          {words.show}
         </Button>
         <Button
           type="button"
           variant="outline"
-          className="w-full sm:w-auto"
+          className="h-11 px-4"
           onClick={() => {
-            window.location.href = reportsExportHref(currentQuery());
+            window.location.href = reportsExportHref(ready);
           }}
         >
-          Download Excel
+          {words.download}
         </Button>
       </div>
     </form>

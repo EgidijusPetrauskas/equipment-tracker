@@ -3,24 +3,20 @@ import { makeSignature } from "better-auth/crypto";
 import mysql from "mysql2/promise";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/reports/export/route";
-import { loadReportData } from "@/app/reports/data";
 import {
-  LOCATION_COLUMNS,
-  LOCATION_SHEET_NAME,
-  MOVEMENT_COLUMNS,
-  MOVEMENT_SHEET_NAME,
-  buildReportWorkbookBuffer,
+  iterateReportMovements,
+  loadReportPage,
+  loadReportPlacements,
+} from "@/app/reports/data";
+import {
+  createReportWorkbookFile,
   excelSafeText,
   excelWallClock,
+  removeReportWorkbookFile,
 } from "@/app/reports/excel";
 import { parseReportQuery } from "@/app/reports/params";
-import {
-  correct,
-  move,
-  receive,
-  returnItem,
-  use as recordUse,
-} from "@/lib/movements";
+import { correct } from "@/lib/movements";
+import { text } from "@/lib/text";
 import {
   clearAppTables,
   ids,
@@ -29,6 +25,7 @@ import {
   seedBaseRecords,
   utc,
 } from "./db-fixture";
+import { item, move, person, place, record } from "./movement-helpers";
 
 const headerState = {
   current: new Headers(),
@@ -134,89 +131,52 @@ function sheetRows(sheet: ExcelJS.Worksheet, columnCount: number) {
   return rows;
 }
 
+const words = text.excel;
+
+async function exportedWorkbook(input: Parameters<typeof parseReportQuery>[0]) {
+  const query = parseReportQuery(input);
+  const path = await createReportWorkbookFile({
+    query,
+    equipment: await loadReportPlacements("equipment", query),
+    employees: await loadReportPlacements("employee", query),
+    movements: iterateReportMovements(query, 3),
+  });
+  try {
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.readFile(path);
+    return {
+      workbook,
+      equipment: workbook.getWorksheet(words.equipmentSheet)!,
+      employees: workbook.getWorksheet(words.employeeSheet)!,
+      movements: workbook.getWorksheet(words.movementSheet)!,
+    };
+  } finally {
+    await removeReportWorkbookFile(path);
+  }
+}
+
+const excelTime = (value: string) => excelWallClock(utc(value))!.toISOString();
+
 async function seedKnownHistory() {
-  await receive(ids.manager, {
-    itemId: ids.helmet,
-    quantity: 40,
-    toLocationId: ids.warehouse,
-    effectiveAt: utc("2026-02-01T08:00:00.000Z"),
+  const jonas = { employeeId: ids.jonas };
+  await place(person(ids.jonas), ids.vilnius, "2026-02-01T06:00:00.000Z");
+  await place(person(ids.aiste), ids.kaunas, "2026-02-01T06:10:00.000Z");
+  await place(item(ids.hammer), ids.warehouse, "2026-02-02T09:00:00.000Z");
+  await place(item(ids.grinder), ids.warehouse, "2026-02-02T09:10:00.000Z");
+  await move(item(ids.grinder), ids.warehouse, ids.vilnius, "2026-02-10T10:00:00.000Z", {
+    ...jonas,
+    note: "Entered late",
   });
-  await receive(ids.manager, {
-    itemId: ids.cable,
-    quantity: 200,
-    toLocationId: ids.warehouse,
-    effectiveAt: utc("2026-02-01T08:10:00.000Z"),
-  });
-  await receive(ids.manager, {
-    itemId: ids.hammer,
-    quantity: 1,
-    toLocationId: ids.warehouse,
-    effectiveAt: utc("2026-02-02T09:00:00.000Z"),
-  });
-  await move(ids.manager, {
-    itemId: ids.cable,
-    quantity: 10,
-    fromLocationId: ids.warehouse,
-    toLocationId: ids.vilnius,
-    employeeId: ids.jonas,
-    effectiveAt: utc("2026-02-10T10:00:00.000Z"),
-    note: "Backdated move entered after later cable movements",
-  });
-  await move(ids.manager, {
-    itemId: ids.helmet,
-    quantity: 15,
-    fromLocationId: ids.warehouse,
-    toLocationId: ids.vilnius,
-    employeeId: ids.jonas,
-    effectiveAt: utc("2026-02-12T11:00:00.000Z"),
-    note: "Split quantity: 15 of 40 helmets sent to Vilnius",
-  });
-  await move(ids.manager, {
-    itemId: ids.hammer,
-    quantity: 1,
-    fromLocationId: ids.warehouse,
-    toLocationId: ids.vilnius,
-    employeeId: ids.jonas,
-    effectiveAt: utc("2026-02-12T11:10:00.000Z"),
-  });
-  await move(ids.manager, {
-    itemId: ids.cable,
-    quantity: 50,
-    fromLocationId: ids.warehouse,
-    toLocationId: ids.kaunas,
-    employeeId: ids.aiste,
-    effectiveAt: utc("2026-02-20T09:30:00.000Z"),
-  });
-  await returnItem(ids.manager, {
-    itemId: ids.helmet,
-    quantity: 5,
-    fromLocationId: ids.vilnius,
-    toLocationId: ids.warehouse,
-    employeeId: ids.jonas,
-    effectiveAt: utc("2026-02-25T16:00:00.000Z"),
-    note: "Unused helmets returned",
-  });
-  await recordUse(ids.manager, {
-    itemId: ids.cable,
-    quantity: 10,
-    fromLocationId: ids.kaunas,
-    employeeId: ids.aiste,
-    effectiveAt: utc("2026-03-02T13:00:00.000Z"),
-    note: "Installed on site",
-  });
-  const mistaken = await move(ids.manager, {
-    itemId: ids.helmet,
-    quantity: 8,
-    fromLocationId: ids.warehouse,
-    toLocationId: ids.kaunas,
-    employeeId: ids.aiste,
-    effectiveAt: utc("2026-03-10T08:00:00.000Z"),
-    note: "Moved in error",
-  });
-  await correct(ids.manager, {
-    movementId: mistaken.id,
-    note: "Correction reverses the mistaken Kaunas helmet move from its original date",
-  });
+  await move(item(ids.hammer), ids.warehouse, ids.vilnius, "2026-02-12T11:10:00.000Z", jonas);
+  await record("return", item(ids.grinder), ids.vilnius, ids.warehouse, "2026-02-25T16:00:00.000Z");
+  await place(item(ids.ladder), ids.kaunas, "2026-02-26T08:00:00.000Z");
+  await record("use", item(ids.ladder), ids.kaunas, null, "2026-03-02T13:00:00.000Z");
+  await move(person(ids.jonas), ids.vilnius, ids.kaunas, "2026-03-05T06:00:00.000Z");
+  const mistaken = await move(
+    person(ids.aiste), ids.kaunas, ids.vilnius, "2026-03-10T08:00:00.000Z",
+    { note: "Moved in error" },
+  );
+  await correct(ids.manager, { movementId: mistaken.id, note: "Aiste stayed in Kaunas" });
 }
 
 describe("reports export", () => {
@@ -258,243 +218,201 @@ describe("reports export", () => {
     expect(excelSafeText("Žygimantas Ąžuolas")).toBe("Žygimantas Ąžuolas");
   });
 
-  it("writes locations and every movement for known history, including past dates", async () => {
+  it("writes equipment, employees and movements for a past date in three sheets", async () => {
     await seedKnownHistory();
-    const query = parseReportQuery({
+    const { workbook, equipment, employees, movements } = await exportedWorkbook({
       date: "2026-02-15",
       from: "2026-02-01",
       to: "2026-02-15",
     });
-    const data = await loadReportData(query);
-    const buffer = await buildReportWorkbookBuffer({
-      query,
-      locations: data.locations,
-      movements: data.movements,
-    });
-    const workbook = await readWorkbook(buffer);
 
     expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual([
-      LOCATION_SHEET_NAME,
-      MOVEMENT_SHEET_NAME,
+      "Equipment on date",
+      "Employees on date",
+      "Movements",
     ]);
+    expect(equipment.getRow(1).values).toEqual([undefined, ...words.equipmentColumns]);
+    expect(employees.getRow(1).values).toEqual([undefined, ...words.employeeColumns]);
+    expect(movements.getRow(1).values).toEqual([undefined, ...words.movementColumns]);
+    for (const sheet of workbook.worksheets) {
+      const headings = (sheet.getRow(1).values as string[]).join(" ");
+      expect(headings).not.toMatch(/quantity|unit/i);
+      expect(sheet.views[0]).toMatchObject({ state: "frozen", ySplit: 1 });
+      expect(sheet.autoFilter).toBeTruthy();
+    }
 
-    const locations = workbook.getWorksheet(LOCATION_SHEET_NAME)!;
-    const movements = workbook.getWorksheet(MOVEMENT_SHEET_NAME)!;
-    expect(locations.getRow(1).values).toEqual([undefined, ...LOCATION_COLUMNS]);
-    expect(movements.getRow(1).values).toEqual([undefined, ...MOVEMENT_COLUMNS]);
-    expect(locations.views[0]).toMatchObject({ state: "frozen", ySplit: 1 });
-    expect(locations.autoFilter).toBeTruthy();
-    expect(workbook.title).toContain("2026-02-15");
-    expect(workbook.subject).toContain("2026-02-01");
-    expect(workbook.subject).toContain("2026-02-15");
-
-    const locationRows = sheetRows(locations, LOCATION_COLUMNS.length);
-    expect(locationRows).toEqual([
+    expect(sheetRows(equipment, words.equipmentColumns.length)).toEqual([
       [
         "EQ-1001",
         "Bosch rotary hammer",
         "GBH-220-19",
         "Vilnius office renovation",
         "Jonas Petrauskas",
-        "1",
-        "pcs",
-        excelWallClock(utc("2026-02-12T11:10:00.000Z"))!.toISOString(),
+        excelTime("2026-02-12T11:10:00.000Z"),
         "289",
       ],
       [
-        "EQ-2001",
-        "Safety helmet",
-        "",
-        "Main warehouse",
-        "",
-        "25",
-        "pcs",
-        excelWallClock(utc("2026-02-12T11:00:00.000Z"))!.toISOString(),
-        "18",
-      ],
-      [
-        "EQ-2001",
-        "Safety helmet",
+        "EQ-1003",
+        "Makita angle grinder",
         "",
         "Vilnius office renovation",
-        "",
-        "15",
-        "pcs",
-        excelWallClock(utc("2026-02-12T11:00:00.000Z"))!.toISOString(),
-        "18",
-      ],
-      [
-        "EQ-2002",
-        "Power cable",
-        "",
-        "Main warehouse",
-        "",
-        "190",
-        "m",
-        excelWallClock(utc("2026-02-10T10:00:00.000Z"))!.toISOString(),
-        "1.4",
-      ],
-      [
-        "EQ-2002",
-        "Power cable",
-        "",
-        "Vilnius office renovation",
-        "",
-        "10",
-        "m",
-        excelWallClock(utc("2026-02-10T10:00:00.000Z"))!.toISOString(),
-        "1.4",
+        "Jonas Petrauskas",
+        excelTime("2026-02-10T10:00:00.000Z"),
+        "96",
       ],
     ]);
+    expect(equipment.getRow(2).getCell(6).type).toBe(ExcelJS.ValueType.Date);
+    expect(equipment.getRow(2).getCell(7).type).toBe(ExcelJS.ValueType.Number);
+    expect(equipment.getRow(2).getCell(7).numFmt).toBe("€#,##0.00");
 
-    expect(locations.getRow(2).getCell(6).type).toBe(ExcelJS.ValueType.Number);
-    expect(locations.getRow(2).getCell(8).type).toBe(ExcelJS.ValueType.Date);
-    expect(locations.getRow(2).getCell(9).type).toBe(ExcelJS.ValueType.Number);
-    expect(locations.getRow(2).getCell(9).numFmt).toBe("€#,##0.00");
-
-    const movementRows = sheetRows(movements, MOVEMENT_COLUMNS.length);
-    expect(movementRows.map((row) => [row[0], row[1], row[3], row[5], row[6], row[7]])).toEqual([
-      ["Received", "EQ-2001", "40", "", "Main warehouse", ""],
-      ["Received", "EQ-2002", "200", "", "Main warehouse", ""],
-      ["Received", "EQ-1001", "1", "", "Main warehouse", ""],
-      ["Moved", "EQ-2002", "10", "Main warehouse", "Vilnius office renovation", "Jonas Petrauskas"],
-      ["Moved", "EQ-2001", "15", "Main warehouse", "Vilnius office renovation", "Jonas Petrauskas"],
-      ["Moved", "EQ-1001", "1", "Main warehouse", "Vilnius office renovation", "Jonas Petrauskas"],
+    expect(
+      sheetRows(employees, words.employeeColumns.length).map((row) => [row[0], row[2], row[3]]),
+    ).toEqual([
+      ["Aiste Kazlauskaite", "Kaunas fit-out", excelTime("2026-02-01T06:10:00.000Z")],
+      ["Jonas Petrauskas", "Vilnius office renovation", excelTime("2026-02-01T06:00:00.000Z")],
     ]);
-    expect(movementRows).toHaveLength(6);
-    expect(movements.getRow(2).getCell(4).type).toBe(ExcelJS.ValueType.Number);
+
+    const rows = sheetRows(movements, words.movementColumns.length);
+    expect(rows.map((row) => row.slice(0, 7))).toEqual([
+      ["Set to a site", "Employee", "", "Jonas Petrauskas", "", "Vilnius office renovation", ""],
+      ["Set to a site", "Employee", "", "Aiste Kazlauskaite", "", "Kaunas fit-out", ""],
+      ["Added", "Equipment", "EQ-1001", "Bosch rotary hammer", "", "Main warehouse", ""],
+      ["Added", "Equipment", "EQ-1003", "Makita angle grinder", "", "Main warehouse", ""],
+      [
+        "Moved", "Equipment", "EQ-1003", "Makita angle grinder",
+        "Main warehouse", "Vilnius office renovation", "Jonas Petrauskas",
+      ],
+      [
+        "Moved", "Equipment", "EQ-1001", "Bosch rotary hammer",
+        "Main warehouse", "Vilnius office renovation", "Jonas Petrauskas",
+      ],
+    ]);
+    expect(rows[4]?.[11]).toBe("Entered late");
+    expect(movements.getRow(2).getCell(8).type).toBe(ExcelJS.ValueType.Date);
     expect(movements.getRow(2).getCell(9).type).toBe(ExcelJS.ValueType.Date);
-    expect(movements.getRow(2).getCell(10).type).toBe(ExcelJS.ValueType.Date);
-    expect(cellText(movements.getRow(5).getCell(13))).toContain("Backdated");
   });
 
-  it("includes later splits, returns, uses, and corrections on the as-of date", async () => {
+  it("includes later returns, write-offs, moves and corrections", async () => {
     await seedKnownHistory();
-    const query = parseReportQuery({
+    const { equipment, employees, movements } = await exportedWorkbook({
       date: "2026-03-20",
       from: "2026-02-01",
       to: "2026-03-20",
     });
-    const data = await loadReportData(query);
-    const buffer = await buildReportWorkbookBuffer({
-      query,
-      locations: data.locations,
-      movements: data.movements,
-    });
-    const workbook = await readWorkbook(buffer);
-    const locations = workbook.getWorksheet(LOCATION_SHEET_NAME)!;
-    const movements = workbook.getWorksheet(MOVEMENT_SHEET_NAME)!;
-
-    expect(sheetRows(locations, LOCATION_COLUMNS.length).map((row) => [row[0], row[3], row[5], row[4]])).toEqual([
-      ["EQ-1001", "Vilnius office renovation", "1", "Jonas Petrauskas"],
-      ["EQ-2001", "Main warehouse", "30", ""],
-      ["EQ-2001", "Vilnius office renovation", "10", ""],
-      ["EQ-2002", "Kaunas fit-out", "40", ""],
-      ["EQ-2002", "Main warehouse", "140", ""],
-      ["EQ-2002", "Vilnius office renovation", "10", ""],
+    expect(
+      sheetRows(equipment, words.equipmentColumns.length).map((row) => [row[0], row[3], row[4]]),
+    ).toEqual([
+      ["EQ-1001", "Vilnius office renovation", "Jonas Petrauskas"],
+      ["EQ-1003", "Main warehouse", ""],
     ]);
+    expect(
+      sheetRows(employees, words.employeeColumns.length).map((row) => [row[0], row[2]]),
+    ).toEqual([
+      ["Aiste Kazlauskaite", "Kaunas fit-out"],
+      ["Jonas Petrauskas", "Kaunas fit-out"],
+    ]);
+    const rows = sheetRows(movements, words.movementColumns.length);
+    expect(rows).toHaveLength(12);
+    expect(rows.map((row) => row[0])).toEqual(
+      expect.arrayContaining(["Returned to warehouse", "Written off", "Correction"]),
+    );
+    const correction = rows.find((row) => row[0] === "Correction");
+    expect(correction?.[10]).toBeTruthy();
+    expect(correction?.[11]).toBe("Aiste stayed in Kaunas");
+  });
 
-    const types = sheetRows(movements, MOVEMENT_COLUMNS.length).map((row) => row[0]);
-    expect(types).toContain("Correction");
-    expect(types).toContain("Returned to warehouse");
-    expect(types).toContain("Used or installed");
-    const correction = sheetRows(movements, MOVEMENT_COLUMNS.length).find(
-      (row) => row[0] === "Correction",
-    );
-    expect(correction?.[11]).toBeTruthy();
-    expect(correction?.[12]).toContain("Correction reverses");
-    expect(movements.getRow(movements.rowCount).getCell(10).type).toBe(
-      ExcelJS.ValueType.Date,
-    );
+  it("shows the same on the page, with site, employee and search filters", async () => {
+    await seedKnownHistory();
+    const firstPages = { equipmentPage: 1, employeesPage: 1, movementsPage: 1 };
+    const load = async (filters: Parameters<typeof parseReportQuery>[0]) => {
+      const data = await loadReportPage(
+        parseReportQuery({ date: "2026-03-20", from: "2026-02-01", ...filters }),
+        firstPages,
+      );
+      return {
+        equipment: data.equipment.rows.map((row) => row.name),
+        employees: data.employees.rows.map((row) => row.name),
+        movements: data.movements.total,
+      };
+    };
+    expect(await load({})).toEqual({
+      equipment: ["Bosch rotary hammer", "Makita angle grinder"],
+      employees: ["Aiste Kazlauskaite", "Jonas Petrauskas"],
+      movements: 12,
+    });
+    expect(await load({ location: ids.kaunas })).toMatchObject({
+      equipment: [],
+      employees: ["Aiste Kazlauskaite", "Jonas Petrauskas"],
+    });
+    expect(await load({ employee: ids.jonas })).toEqual({
+      equipment: ["Bosch rotary hammer"],
+      employees: ["Jonas Petrauskas"],
+      movements: 4,
+    });
+    expect(await load({ q: "grinder" })).toEqual({
+      equipment: ["Makita angle grinder"],
+      employees: [],
+      movements: 3,
+    });
   });
 
   it("treats a chosen day as the end of that day in Europe/Vilnius", async () => {
-    await receive(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 5,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-03-28T21:59:59.999Z"),
-    });
-    await move(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 2,
-      fromLocationId: ids.warehouse,
-      toLocationId: ids.vilnius,
-      effectiveAt: utc("2026-03-28T22:00:00.000Z"),
-    });
+    await place(item(ids.hammer), ids.warehouse, "2026-03-28T21:59:59.999Z");
+    await place(person(ids.jonas), ids.warehouse, "2026-03-28T21:59:59.999Z");
+    await move(item(ids.hammer), ids.warehouse, ids.vilnius, "2026-03-28T22:00:00.000Z");
+    await move(person(ids.jonas), ids.warehouse, ids.vilnius, "2026-03-28T22:00:00.000Z");
 
-    const onMarch28 = await loadReportData(
-      parseReportQuery({ date: "2026-03-28", from: "2026-03-28", to: "2026-03-28" }),
-    );
-    expect(onMarch28.locations).toEqual([
-      expect.objectContaining({ locationId: ids.warehouse, quantity: 5 }),
-    ]);
-    expect(onMarch28.movements).toHaveLength(1);
-
-    const onMarch29 = await loadReportData(
-      parseReportQuery({ date: "2026-03-29", from: "2026-03-29", to: "2026-03-29" }),
-    );
-    expect(onMarch29.locations).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ locationId: ids.warehouse, quantity: 3 }),
-        expect.objectContaining({ locationId: ids.vilnius, quantity: 2 }),
-      ]),
-    );
-    expect(onMarch29.movements).toHaveLength(1);
+    for (const [day, site] of [
+      ["2026-03-28", "Main warehouse"],
+      ["2026-03-29", "Vilnius office renovation"],
+    ] as const) {
+      const { equipment, employees, movements } = await exportedWorkbook({ date: day });
+      expect(sheetRows(equipment, 4).map((row) => row[3])).toEqual([site]);
+      expect(sheetRows(employees, 3).map((row) => row[2])).toEqual([site]);
+      expect(movements.rowCount).toBe(3);
+    }
   });
 
   it("preserves Lithuanian letters and formula-like names in the workbook", async () => {
     const now = utc("2026-01-01T00:00:00.000Z");
     await pool.query(
       `insert into items
-        (id, kind, inventory_number, name, serial_number, unit, purchase_value, archived, created_at, updated_at)
+        (id, inventory_number, name, serial_number, purchase_value, archived, created_at, updated_at)
        values
-        (?, 'individual', 'EQ-LT-1', 'Grąžtas Šiauliai', 'ĄČĘĖĮŠŲŪŽ', 'pcs', 12.50, 0, ?, ?),
-        (?, 'individual', 'EQ-FX-1', '=1+1', '+serial', 'pcs', 9.00, 0, ?, ?)`,
+        (?, 'EQ-LT-1', 'Grąžtas Šiauliai', 'ĄČĘĖĮŠŲŪŽ', 12.50, 0, ?, ?),
+        (?, 'EQ-FX-1', '=1+1', '+serial', 9.00, 0, ?, ?)`,
       [lithuanianItemId, now, now, formulaItemId, now, now],
     );
     await pool.query(
       `insert into employees (id, name, phone, archived, created_at, updated_at)
-       values ('emp-lt-1', 'Žygimantas Ąžuolas', null, 0, ?, ?)`,
+       values ('emp-lt-1', 'Žygimantas Ąžuolas', '+37060000009', 0, ?, ?)`,
       [now, now],
     );
-    await receive(ids.manager, {
-      itemId: lithuanianItemId,
-      quantity: 1,
-      toLocationId: ids.warehouse,
+    await place(person("emp-lt-1"), ids.kaunas, "2026-02-02T08:00:00.000Z");
+    await place(item(lithuanianItemId), ids.vilnius, "2026-02-02T09:00:00.000Z", {
       employeeId: "emp-lt-1",
-      effectiveAt: utc("2026-02-02T09:00:00.000Z"),
       note: "Pastaba: ąžuolas",
     });
-    await receive(ids.manager, {
-      itemId: formulaItemId,
-      quantity: 1,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-02-02T09:05:00.000Z"),
+    await place(item(formulaItemId), ids.warehouse, "2026-02-02T09:05:00.000Z", {
       note: "@SUM(A1)",
     });
 
-    const query = parseReportQuery({ date: "2026-02-03", from: "2026-02-02", to: "2026-02-03" });
-    const data = await loadReportData(query);
-    const workbook = await readWorkbook(
-      await buildReportWorkbookBuffer({
-        query,
-        locations: data.locations,
-        movements: data.movements,
-      }),
+    const { equipment, employees, movements } = await exportedWorkbook({
+      date: "2026-02-03",
+      from: "2026-02-02",
+      to: "2026-02-03",
+    });
+    const rows = sheetRows(equipment, words.equipmentColumns.length);
+    expect(rows.map((row) => row[1])).toEqual(
+      expect.arrayContaining(["Grąžtas Šiauliai", "'=1+1"]),
     );
-    const locations = workbook.getWorksheet(LOCATION_SHEET_NAME)!;
-    const movements = workbook.getWorksheet(MOVEMENT_SHEET_NAME)!;
-    const names = sheetRows(locations, LOCATION_COLUMNS.length).map((row) => row[1]);
-    expect(names).toEqual(expect.arrayContaining(["Grąžtas Šiauliai", "'=1+1"]));
-    expect(sheetRows(locations, LOCATION_COLUMNS.length).some((row) => row[4] === "Žygimantas Ąžuolas")).toBe(
-      true,
-    );
-    expect(sheetRows(locations, LOCATION_COLUMNS.length).some((row) => row[2] === "'+serial")).toBe(true);
-    expect(sheetRows(movements, MOVEMENT_COLUMNS.length).some((row) => row[12] === "'@SUM(A1)")).toBe(
-      true,
-    );
-    expect(locations.getRow(2).getCell(2).type).not.toBe(ExcelJS.ValueType.Formula);
+    expect(rows.map((row) => row[4])).toContain("Žygimantas Ąžuolas");
+    expect(rows.map((row) => row[2])).toContain("'+serial");
+    expect(sheetRows(employees, 2)).toEqual([["Žygimantas Ąžuolas", "'+37060000009"]]);
+    expect(
+      sheetRows(movements, words.movementColumns.length).map((row) => row[11]),
+    ).toEqual(["", "Pastaba: ąžuolas", "'@SUM(A1)"]);
+    expect(equipment.getRow(2).getCell(2).type).not.toBe(ExcelJS.ValueType.Formula);
   });
 
   it("lets each role export and refuses a missing session", async () => {
@@ -515,11 +433,10 @@ describe("reports export", () => {
       expect(response.status).toBe(200);
       expect(response.headers.get("Cache-Control")).toContain("no-store");
       expect(response.headers.get("Content-Disposition")).toContain(
-        "equipment-locations-2026-03-20-movements-2026-02-01-to-2026-03-20.xlsx",
+        "equipment-and-employees-2026-03-20-movements-2026-02-01-to-2026-03-20.xlsx",
       );
       const workbook = await readWorkbook(await response.arrayBuffer());
-      expect(workbook.getWorksheet(LOCATION_SHEET_NAME)).toBeTruthy();
-      expect(workbook.getWorksheet(MOVEMENT_SHEET_NAME)).toBeTruthy();
+      expect(workbook.worksheets).toHaveLength(3);
     }
   });
 
@@ -535,58 +452,55 @@ describe("reports export", () => {
     const itemCount = 5000;
     const movementCount = 100_000;
     const now = utc("2026-01-01T00:00:00.000Z");
-    const itemValues: unknown[] = [];
-    const itemSql: string[] = [];
-    for (let i = 0; i < itemCount; i += 1) {
-      const id = `20000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
-      itemSql.push("(?, 'quantity', ?, ?, null, 'pcs', 1.00, 0, ?, ?)");
-      itemValues.push(id, `EQ-L-${i}`, `Load item ${i}`, now, now);
-    }
-    for (let offset = 0; offset < itemSql.length; offset += 250) {
-      await pool.query(
-        `insert into items
-          (id, kind, inventory_number, name, serial_number, unit, purchase_value, archived, created_at, updated_at)
-         values ${itemSql.slice(offset, offset + 250).join(",")}`,
-        itemValues.slice(offset * 5, (offset + 250) * 5),
-      );
-    }
+    const employeeCount = 200;
+    const itemKey = (index: number) => `load-item-${index}`;
+    const employeeKey = (index: number) => `load-employee-${index}`;
+    await pool.query(
+      "insert into items (id, inventory_number, name, purchase_value, archived, created_at, updated_at) values ?",
+      [
+        Array.from({ length: itemCount }, (_, index) => [
+          itemKey(index), `EQ-L-${index}`, `Load item ${index}`, 1, false, now, now,
+        ]),
+      ],
+    );
+    await pool.query(
+      "insert into employees (id, name, archived, created_at, updated_at) values ?",
+      [
+        Array.from({ length: employeeCount }, (_, index) => [
+          employeeKey(index), `Load employee ${index}`, false, now, now,
+        ]),
+      ],
+    );
 
-    const movementSql: string[] = [];
-    const movementValues: unknown[] = [];
-    for (let i = 0; i < movementCount; i += 1) {
-      const itemIndex = i % itemCount;
-      const itemId = `20000000-0000-4000-8000-${String(itemIndex).padStart(12, "0")}`;
-      const id = `mload-${String(i).padStart(8, "0")}`;
-      const receiveFirst = i < itemCount;
-      const type = receiveFirst ? "receive" : "move";
-      const fromLocation = receiveFirst ? null : ids.warehouse;
-      const toLocation = receiveFirst
-        ? ids.warehouse
-        : itemIndex % 2 === 0
-          ? ids.vilnius
-          : ids.kaunas;
-      const quantity = receiveFirst ? 20 : 1;
-      const effective = new Date(Date.UTC(2026, 1, 1, 8, 0, 0) + i * 1000);
-      movementSql.push("(?, ?, ?, ?, ?, ?, null, ?, ?, ?, null, null)");
-      movementValues.push(
-        id,
-        type,
-        itemId,
-        quantity,
-        fromLocation,
-        toLocation,
-        effective,
-        effective,
+    const subjectCount = itemCount + employeeCount;
+    const places = [ids.warehouse, ids.vilnius, ids.kaunas];
+    const movementRows = Array.from({ length: movementCount }, (_, index) => {
+      const subject = index % subjectCount;
+      const round = Math.floor(index / subjectCount);
+      const isItem = subject < itemCount;
+      const to = places[round % 3]!;
+      const at = new Date(Date.UTC(2026, 1, 1, 8) + index * 1000);
+      return [
+        `mload-${String(index).padStart(8, "0")}`,
+        round === 0 ? "receive" : "move",
+        isItem ? itemKey(subject) : null,
+        isItem ? null : employeeKey(subject - itemCount),
+        round === 0 ? null : places[(round - 1) % 3],
+        to,
+        isItem && to !== ids.warehouse && subject % 2 === 0
+          ? employeeKey(subject % employeeCount)
+          : null,
+        at,
+        at,
         ids.manager,
-      );
-    }
-    for (let offset = 0; offset < movementSql.length; offset += 250) {
+      ];
+    });
+    for (let offset = 0; offset < movementCount; offset += 1000) {
       await pool.query(
         `insert into movements
-          (id, type, item_id, quantity, from_location_id, to_location_id, employee_id,
-           effective_at, recorded_at, recorded_by, corrects_movement_id, note)
-         values ${movementSql.slice(offset, offset + 250).join(",")}`,
-        movementValues.slice(offset * 9, (offset + 250) * 9),
+          (id, type, item_id, moved_employee_id, from_location_id, to_location_id, employee_id,
+           effective_at, recorded_at, recorded_by) values ?`,
+        [movementRows.slice(offset, offset + 1000)],
       );
     }
 
@@ -603,7 +517,9 @@ describe("reports export", () => {
     const bytes = Buffer.from(await response.arrayBuffer());
     expect(bytes.byteLength).toBeGreaterThan(1000);
     const workbook = await readWorkbook(bytes);
-    expect(workbook.getWorksheet(MOVEMENT_SHEET_NAME)!.rowCount).toBe(movementCount + 1);
+    expect(workbook.getWorksheet(words.equipmentSheet)!.rowCount).toBe(itemCount + 1);
+    expect(workbook.getWorksheet(words.employeeSheet)!.rowCount).toBe(employeeCount + 1);
+    expect(workbook.getWorksheet(words.movementSheet)!.rowCount).toBe(movementCount + 1);
 
     console.log(
       JSON.stringify({

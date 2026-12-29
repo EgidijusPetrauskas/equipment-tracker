@@ -1,27 +1,22 @@
 import { Suspense } from "react";
 import { loadMoveCatalog } from "@/app/move/catalog";
 import { MoveFlow } from "@/components/move-flow";
+import { NoAccess } from "@/components/records/page-states";
 import { ScreenSkeleton } from "@/components/screen-skeleton";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { firstValue, type SearchParams } from "@/lib/paging";
 import { hasPermission } from "@/lib/permissions";
 import { requireAppPage } from "@/lib/session";
-
-const HANDOVER_TYPES = ["move", "return", "use"] as const;
-
-function firstValue(value: string | string[] | undefined) {
-  return Array.isArray(value) ? value[0] : value;
-}
+import { isSubject, RECORDED_TYPES } from "@/lib/subjects";
+import { text } from "@/lib/text";
 
 export default function MovePage({
   searchParams,
 }: {
-  searchParams: Promise<{
-    item?: string | string[];
-    type?: string | string[];
-  }>;
+  searchParams: Promise<SearchParams>;
 }) {
   return (
-    <Suspense fallback={<ScreenSkeleton title="Move item" />}>
+    <Suspense fallback={<ScreenSkeleton title={text.records.move} />}>
       <MovePageContent searchParams={searchParams} />
     </Suspense>
   );
@@ -30,46 +25,33 @@ export default function MovePage({
 async function MovePageContent({
   searchParams,
 }: {
-  searchParams: Promise<{
-    item?: string | string[];
-    type?: string | string[];
-  }>;
+  searchParams: Promise<SearchParams>;
 }) {
   const user = await requireAppPage();
-
   if (!hasPermission(user.role, "movements.record")) {
-    return (
-      <Alert variant="destructive">
-        <AlertTitle>You cannot record a move</AlertTitle>
-        <AlertDescription>
-          Accountants can look up equipment, but they cannot record handovers.
-        </AlertDescription>
-      </Alert>
-    );
+    return <NoAccess title={text.move.noAccessTitle} />;
   }
 
   const params = await searchParams;
-  const item = firstValue(params.item);
-  const typeValue = firstValue(params.type);
-  const type = HANDOVER_TYPES.includes(
-    typeValue as (typeof HANDOVER_TYPES)[number],
-  )
-    ? (typeValue as (typeof HANDOVER_TYPES)[number])
-    : undefined;
+  const requested = firstValue(params.for);
+  const subject = isSubject(requested) ? requested : "equipment";
+  const id = firstValue(params.id) || undefined;
+  const type = RECORDED_TYPES[subject].find((value) => value === firstValue(params.type));
 
   let catalog;
   try {
-    catalog = await loadMoveCatalog();
-  } catch {
+    catalog = await loadMoveCatalog(subject);
+  } catch (error) {
+    console.error(error);
     return (
       <Alert variant="destructive">
-        <AlertTitle>The move screen could not be loaded</AlertTitle>
-        <AlertDescription>
-          Refresh the page. If this keeps happening, check the database connection.
-        </AlertDescription>
+        <AlertTitle>{text.move.loadFailedTitle}</AlertTitle>
+        <AlertDescription>{text.move.loadFailedText}</AlertDescription>
       </Alert>
     );
   }
 
-  return <MoveFlow catalog={catalog} initialItemId={item} initialType={type} />;
+  return (
+    <MoveFlow key={`${subject}:${id}:${type}`} catalog={catalog} initialId={id} initialType={type} />
+  );
 }

@@ -1,14 +1,16 @@
 import { Suspense } from "react";
 import { HomeScreen } from "@/components/home-screen";
 import { ScreenSkeleton } from "@/components/screen-skeleton";
+import { firstValue, type SearchParams } from "@/lib/paging";
+import { text } from "@/lib/text";
 
 export default function HomePage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string | string[] }>;
+  searchParams: Promise<SearchParams>;
 }) {
   return (
-    <Suspense fallback={<ScreenSkeleton title="Home" />}>
+    <Suspense fallback={<ScreenSkeleton title={text.home.title} />}>
       <HomePageContent searchParams={searchParams} />
     </Suspense>
   );
@@ -17,10 +19,7 @@ export default function HomePage({
 async function HomePageContent({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string | string[] }>;
+  searchParams: Promise<SearchParams>;
 }) {
-  const params = await searchParams;
-  const raw = params.q;
-  const query = Array.isArray(raw) ? (raw[0] ?? "") : (raw ?? "");
-  return <HomeScreen query={query} />;
+  return <HomeScreen query={firstValue((await searchParams).q)} />;
 }

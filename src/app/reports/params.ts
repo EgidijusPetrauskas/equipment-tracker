@@ -1,10 +1,9 @@
 import { getAppTimezone } from "@/lib/env";
+import { firstValue, recordsHref } from "@/lib/paging";
+import { text } from "@/lib/text";
 import { isCalendarDay } from "@/lib/timezone";
 
 export const REPORT_PAGE_SIZE = 25;
-
-export const ITEM_KINDS = ["individual", "quantity"] as const;
-export type ReportItemKind = (typeof ITEM_KINDS)[number];
 
 export type ReportQuery = {
   date: string;
@@ -12,7 +11,6 @@ export type ReportQuery = {
   to: string;
   locationId: string | null;
   employeeId: string | null;
-  kind: ReportItemKind | null;
   search: string;
 };
 
@@ -22,7 +20,6 @@ export type ReportQueryInput = {
   to?: string | string[];
   location?: string | string[];
   employee?: string | string[];
-  kind?: string | string[];
   q?: string | string[];
 };
 
@@ -35,11 +32,7 @@ export class ReportQueryError extends Error {
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,36}$/;
 const SEARCH_MAX = 100;
-
-function firstValue(value: string | string[] | undefined): string {
-  if (Array.isArray(value)) return value[0] ?? "";
-  return value ?? "";
-}
+const words = text.reports;
 
 /** Today's calendar day in APP_TIMEZONE, as YYYY-MM-DD. */
 export function todayInAppTimezone(now = new Date(), timeZone = getAppTimezone()): string {
@@ -55,7 +48,7 @@ function parseDay(value: string, label: string, fallback: string): string {
   const trimmed = value.trim();
   if (!trimmed) return fallback;
   if (!isCalendarDay(trimmed)) {
-    throw new ReportQueryError(`Choose a valid ${label} in YYYY-MM-DD form.`);
+    throw new ReportQueryError(words.badDate(label));
   }
   return trimmed;
 }
@@ -64,22 +57,15 @@ function parseId(value: string, label: string): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
   if (!ID_PATTERN.test(trimmed)) {
-    throw new ReportQueryError(`Choose a valid ${label}.`);
+    throw new ReportQueryError(words.badChoice(label));
   }
   return trimmed;
-}
-
-function parseKind(value: string): ReportItemKind | null {
-  const trimmed = value.trim();
-  if (!trimmed || trimmed === "all") return null;
-  if (trimmed === "individual" || trimmed === "quantity") return trimmed;
-  throw new ReportQueryError("Choose individual items, quantity items, or all items.");
 }
 
 function parseSearch(value: string): string {
   const trimmed = value.trim();
   if (trimmed.length > SEARCH_MAX) {
-    throw new ReportQueryError(`Search can be at most ${SEARCH_MAX} characters.`);
+    throw new ReportQueryError(words.searchTooLong(SEARCH_MAX));
   }
   return trimmed;
 }
@@ -89,20 +75,19 @@ export function parseReportQuery(
   now = new Date(),
 ): ReportQuery {
   const today = todayInAppTimezone(now);
-  const date = parseDay(firstValue(input.date), "date", today);
-  const from = parseDay(firstValue(input.from), "period start", date);
-  const to = parseDay(firstValue(input.to), "period end", date);
+  const date = parseDay(firstValue(input.date), words.labels.date, today);
+  const from = parseDay(firstValue(input.from), words.labels.periodStart, date);
+  const to = parseDay(firstValue(input.to), words.labels.periodEnd, date);
   if (from > to) {
-    throw new ReportQueryError("The period start must be on or before the period end.");
+    throw new ReportQueryError(words.periodOrder);
   }
 
   return {
     date,
     from,
     to,
-    locationId: parseId(firstValue(input.location), "location"),
-    employeeId: parseId(firstValue(input.employee), "employee"),
-    kind: parseKind(firstValue(input.kind)),
+    locationId: parseId(firstValue(input.location), words.labels.location),
+    employeeId: parseId(firstValue(input.employee), words.labels.employee),
     search: parseSearch(firstValue(input.q)),
   };
 }
@@ -116,7 +101,6 @@ export function reportQueryFromSearchParams(
     to: searchParams.get("to") ?? undefined,
     location: searchParams.get("location") ?? undefined,
     employee: searchParams.get("employee") ?? undefined,
-    kind: searchParams.get("kind") ?? undefined,
     q: searchParams.get("q") ?? undefined,
   };
 }
@@ -128,23 +112,22 @@ export function reportSearchParams(query: ReportQuery): URLSearchParams {
   params.set("to", query.to);
   if (query.locationId) params.set("location", query.locationId);
   if (query.employeeId) params.set("employee", query.employeeId);
-  if (query.kind) params.set("kind", query.kind);
   if (query.search) params.set("q", query.search);
   return params;
 }
 
-export function reportsPageHref(
-  query: ReportQuery,
-  pages?: { locationPage?: number; movementPage?: number },
-): string {
-  const params = reportSearchParams(query);
-  if (pages?.locationPage && pages.locationPage > 1) {
-    params.set("lpage", String(pages.locationPage));
-  }
-  if (pages?.movementPage && pages.movementPage > 1) {
-    params.set("mpage", String(pages.movementPage));
-  }
-  return `/reports?${params.toString()}`;
+/** Each section of the report has its own page. */
+export type ReportPages = {
+  equipmentPage: number;
+  employeesPage: number;
+  movementsPage: number;
+};
+
+export function reportsPageHref(query: ReportQuery, pages?: Partial<ReportPages>): string {
+  return recordsHref("/reports", {
+    ...Object.fromEntries(reportSearchParams(query)),
+    ...pages,
+  });
 }
 
 export function reportsExportHref(query: ReportQuery): string {
@@ -152,5 +135,5 @@ export function reportsExportHref(query: ReportQuery): string {
 }
 
 export function exportFileName(query: ReportQuery): string {
-  return `equipment-locations-${query.date}-movements-${query.from}-to-${query.to}.xlsx`;
+  return `equipment-and-employees-${query.date}-movements-${query.from}-to-${query.to}.xlsx`;
 }

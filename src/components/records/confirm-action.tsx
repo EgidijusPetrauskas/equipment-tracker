@@ -2,7 +2,6 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import type { ActionResult } from "@/lib/action-result";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,23 +13,19 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import type { ActionResult } from "@/lib/action-result";
+import { text } from "@/lib/text";
 
 export function ConfirmAction({
   label,
   title,
   description,
-  confirmLabel,
-  variant = "outline",
   action,
-  redirectTo,
 }: {
   label: string;
   title: string;
   description: string;
-  confirmLabel: string;
-  variant?: "outline" | "destructive" | "default";
   action: () => Promise<ActionResult>;
-  redirectTo?: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -46,18 +41,14 @@ export function ConfirmAction({
         return;
       }
       setOpen(false);
-      if (redirectTo) {
-        router.push(redirectTo);
-      } else {
-        router.refresh();
-      }
+      router.refresh();
     });
   }
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger
-        render={<Button variant={variant} className="h-11 px-4" />}
+        render={<Button variant="outline" className="h-11 px-4" />}
       >
         {label}
       </DialogTrigger>
@@ -78,16 +69,15 @@ export function ConfirmAction({
             className="h-11 px-4"
             onClick={() => setOpen(false)}
           >
-            Cancel
+            {text.common.cancel}
           </Button>
           <Button
             type="button"
-            variant={variant === "destructive" ? "destructive" : "default"}
             className="h-11 px-4"
             disabled={pending}
             onClick={submit}
           >
-            {pending ? "Saving…" : confirmLabel}
+            {pending ? text.common.saving : label}
           </Button>
         </DialogFooter>
       </DialogContent>

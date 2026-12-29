@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { correctMovementAction } from "@/app/equipment/actions";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,18 +14,14 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
+import { correctMovementAction } from "@/lib/subject-actions";
+import { text } from "@/lib/text";
 
 export function CorrectMovementDialog({
   movementId,
-  itemId,
-  locationId,
-  employeeId,
   summary,
 }: {
   movementId: string;
-  itemId?: string;
-  locationId?: string;
-  employeeId?: string;
   summary: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -36,14 +31,8 @@ export function CorrectMovementDialog({
 
   function submit() {
     setError(null);
-    const formData = new FormData();
-    formData.set("movementId", movementId);
-    if (itemId) formData.set("itemId", itemId);
-    if (locationId) formData.set("locationId", locationId);
-    if (employeeId) formData.set("employeeId", employeeId);
-    if (note.trim()) formData.set("note", note.trim());
     startTransition(async () => {
-      const result = await correctMovementAction(formData);
+      const result = await correctMovementAction(movementId, note);
       if (!result.ok) {
         setError(result.error);
         return;
@@ -56,23 +45,22 @@ export function CorrectMovementDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button variant="outline" className="h-11 px-4" />}>
-        Correct
+        {text.history.correct}
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Correct this movement?</DialogTitle>
+          <DialogTitle>{text.history.correctTitle}</DialogTitle>
           <DialogDescription>
-            {summary}. The original stays in the history. A correction reverses
-            it from the original date. This cannot be edited later.
+            {text.history.correctText(summary)}
           </DialogDescription>
         </DialogHeader>
         <Field>
-          <FieldLabel htmlFor={`note-${movementId}`}>Note (optional)</FieldLabel>
+          <FieldLabel htmlFor={`note-${movementId}`}>{text.common.noteOptional}</FieldLabel>
           <Textarea
             id={`note-${movementId}`}
             value={note}
             onChange={(event) => setNote(event.target.value)}
-            placeholder="Why is this being corrected?"
+            placeholder={text.history.correctPlaceholder}
           />
         </Field>
         {error ? (
@@ -87,7 +75,7 @@ export function CorrectMovementDialog({
             className="h-11 px-4"
             onClick={() => setOpen(false)}
           >
-            Keep original
+            {text.history.keepOriginal}
           </Button>
           <Button
             type="button"
@@ -95,7 +83,7 @@ export function CorrectMovementDialog({
             disabled={pending}
             onClick={submit}
           >
-            {pending ? "Saving…" : "Confirm correction"}
+            {pending ? text.common.saving : text.history.confirmCorrection}
           </Button>
         </DialogFooter>
       </DialogContent>

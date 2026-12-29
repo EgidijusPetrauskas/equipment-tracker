@@ -3,148 +3,127 @@
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { recordHandover } from "@/app/move/actions";
-import type { MoveCatalog, MoveCatalogItem } from "@/app/move/catalog";
+import type { MoveCatalog } from "@/app/move/catalog";
 import { formatDateTimeLocal } from "@/app/move/datetime";
 import { SearchPicker } from "@/components/search-picker";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { formatQuantity, movementTypeLabel } from "@/lib/format";
+import { equipmentKeptNotice, otherSiteNotice } from "@/lib/notices";
+import type { PlaceOption } from "@/lib/records";
+import {
+  SUBJECTS,
+  type PlacementStatus,
+  type RecordedType,
+  type Subject,
+} from "@/lib/subjects";
+import { text } from "@/lib/text";
+import { cn } from "@/lib/utils";
 
-type HandoverType = "move" | "return" | "use";
+const words = text.move;
+
+/** An item or an employee, in the one shape the flow works with. */
+type Movable = {
+  id: string;
+  name: string;
+  details: string;
+  status: PlacementStatus;
+  place: PlaceOption | null;
+  holderId: string | null;
+  holderName: string | null;
+};
 
 type Draft = {
-  type: HandoverType;
-  itemId: string | null;
-  fromLocationId: string | null;
-  quantity: string;
+  id: string | null;
+  type: RecordedType;
   toLocationId: string | null;
   employeeId: string | null;
   effectiveAtLocal: string;
   note: string;
-  amountConfirmed: boolean;
 };
 
-function locationSummary(item: MoveCatalogItem) {
-  return item.locations
-    .map((location) => {
-      const qty =
-        item.kind === "quantity"
-          ? ` · ${formatQuantity(location.quantity, item.unit)}`
-          : "";
-      const holder = location.employeeName ? ` · ${location.employeeName}` : "";
-      return `${location.locationName}${qty}${holder}`;
-    })
-    .join("; ");
+function whereIs(subject: Subject, movable: Movable): string {
+  if (!movable.place) {
+    return movable.status === "ended"
+      ? text.status[subject].ended
+      : text.status[subject].unset;
+  }
+  return movable.holderName
+    ? `${movable.place.name} · ${text.records.hasIt(movable.holderName)}`
+    : movable.place.name;
 }
 
-function availableAt(item: MoveCatalogItem, locationId: string | null) {
-  if (!locationId) return 0;
-  return item.locations.find((row) => row.locationId === locationId)?.quantity ?? 0;
+/** Something without a place can only be set to a site. Only equipment at a site can be returned. */
+function typesFor(subject: Subject, movable: Movable): RecordedType[] {
+  if (!movable.place) return ["receive"];
+  if (subject === "employee") return ["move", "use"];
+  return movable.place.kind === "site" ? ["move", "return", "use"] : ["move", "use"];
 }
 
-function destinationsFor(
-  catalog: MoveCatalog,
-  type: HandoverType,
-  fromLocationId: string | null,
-) {
-  if (type === "use") return [];
-  if (type === "return") {
-    return catalog.warehouse ? [catalog.warehouse] : [];
-  }
-  return catalog.locations.filter((location) => location.id !== fromLocationId);
-}
-
-function sourcesFor(item: MoveCatalogItem, type: HandoverType) {
-  if (type === "return") {
-    return item.locations.filter((location) => location.locationKind === "site");
-  }
-  return item.locations;
-}
-
-function applyAutomaticAnswers(
-  catalog: MoveCatalog,
-  draft: Draft,
-): Draft {
-  const next = { ...draft };
-  const item = catalog.items.find((row) => row.id === next.itemId);
-  if (!item) return next;
-
-  const sources = sourcesFor(item, next.type);
-  if (!next.fromLocationId && sources.length === 1) {
-    next.fromLocationId = sources[0].locationId;
-  }
-  if (
-    next.fromLocationId &&
-    !sources.some((row) => row.locationId === next.fromLocationId)
-  ) {
-    next.fromLocationId = sources.length === 1 ? sources[0].locationId : null;
-  }
-
-  if (item.kind === "individual") {
-    next.quantity = "1";
-  }
-
-  const destinations = destinationsFor(catalog, next.type, next.fromLocationId);
-  if (next.type === "use") {
-    next.toLocationId = null;
-  } else if (next.type === "return") {
-    next.toLocationId = catalog.warehouse?.id ?? null;
-  } else if (
-    next.fromLocationId &&
-    !next.toLocationId &&
-    destinations.length === 1
-  ) {
-    next.toLocationId = destinations[0].id;
-  } else if (
-    next.toLocationId &&
-    !destinations.some((row) => row.id === next.toLocationId)
-  ) {
-    next.toLocationId = destinations.length === 1 ? destinations[0].id : null;
-  }
-
-  return next;
-}
-
-function currentStep(catalog: MoveCatalog, draft: Draft) {
-  if (!draft.itemId) return "item" as const;
-  const item = catalog.items.find((row) => row.id === draft.itemId);
-  if (!item) return "item" as const;
-  const filled = applyAutomaticAnswers(catalog, draft);
-  if (!filled.fromLocationId) return "source" as const;
-  if (item.kind === "quantity" && !filled.amountConfirmed) {
-    return "amount" as const;
-  }
-  if (filled.type === "move" && !filled.toLocationId) return "destination" as const;
-  return "confirm" as const;
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <p className="break-words">
+      <span className="text-muted-foreground">{label}: </span>
+      {value}
+    </p>
+  );
 }
 
 export function MoveFlow({
   catalog,
-  initialItemId,
+  initialId,
   initialType,
 }: {
   catalog: MoveCatalog;
-  initialItemId?: string;
-  initialType?: HandoverType;
+  initialId?: string;
+  initialType?: RecordedType;
 }) {
-  const startItem = catalog.items.find((item) => item.id === initialItemId);
-  const [draft, setDraft] = useState<Draft>(() =>
-    applyAutomaticAnswers(catalog, {
-      type: initialType ?? "move",
-      itemId: startItem?.id ?? null,
-      fromLocationId: null,
-      quantity: startItem?.kind === "individual" ? "1" : "",
+  const { subject, places, employees, equipment } = catalog;
+
+  const movables = useMemo<Movable[]>(() => {
+    const placeById = new Map(places.map((place) => [place.id, place]));
+    const placeOf = (id: string | null) => (id ? (placeById.get(id) ?? null) : null);
+    if (subject === "employee") {
+      return employees.map((row) => ({
+        id: row.id,
+        name: row.name,
+        details: row.phone ?? "",
+        status: row.status,
+        place: placeOf(row.placeId),
+        holderId: null,
+        holderName: null,
+      }));
+    }
+    const employeeNames = new Map(employees.map((row) => [row.id, row.name]));
+    return equipment.map((row) => ({
+      id: row.id,
+      name: row.name,
+      details: [row.inventoryNumber, row.serialNumber].filter(Boolean).join(" · "),
+      status: row.status,
+      place: placeOf(row.placeId),
+      holderId: row.holderId,
+      holderName: row.holderId ? (employeeNames.get(row.holderId) ?? null) : null,
+    }));
+  }, [subject, places, employees, equipment]);
+
+  const warehouse = places.find((place) => place.kind === "warehouse") ?? null;
+
+  function draftFor(id: string | null, wantedType: RecordedType = "move"): Draft {
+    const movable = movables.find((row) => row.id === id);
+    const types = movable ? typesFor(subject, movable) : [];
+    return {
+      id: movable?.id ?? null,
+      type: types.includes(wantedType) ? wantedType : (types[0] ?? "move"),
       toLocationId: null,
       employeeId: null,
       effectiveAtLocal: formatDateTimeLocal(new Date(), catalog.timeZone),
       note: "",
-      amountConfirmed: startItem?.kind === "individual",
-    }),
-  );
+    };
+  }
+
+  const [draft, setDraft] = useState<Draft>(() => draftFor(initialId ?? null, initialType));
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -152,336 +131,275 @@ export function MoveFlow({
   const submitting = useRef(false);
   const requestId = useRef(crypto.randomUUID());
 
-  const item = catalog.items.find((row) => row.id === draft.itemId) ?? null;
-  const filled = useMemo(
-    () => applyAutomaticAnswers(catalog, draft),
-    [catalog, draft],
-  );
-  const step = currentStep(catalog, draft);
+  const movable = movables.find((row) => row.id === draft.id) ?? null;
+  const goesSomewhere = draft.type !== "use";
+  const choosesPlace = draft.type === "move" || draft.type === "receive";
+  const destination =
+    draft.type === "return"
+      ? warehouse
+      : choosesPlace
+        ? (places.find((place) => place.id === draft.toLocationId) ?? null)
+        : null;
+  const step = !movable ? "pick" : goesSomewhere && !destination ? "where" : "confirm";
+
+  const canChooseEmployee = subject === "equipment" && destination?.kind === "site";
+  const employee = canChooseEmployee
+    ? (employees.find((row) => row.id === draft.employeeId) ?? null)
+    : null;
+  const placeName = (id: string | null) => places.find((place) => place.id === id) ?? null;
+  const siteNotice = employee
+    ? otherSiteNotice(
+        { name: employee.name, place: placeName(employee.placeId) },
+        destination ?? undefined,
+      )
+    : null;
+  const losesHolder =
+    movable?.holderName && movable.holderId !== employee?.id
+      ? text.notices.holderCleared(movable.holderName)
+      : null;
+  const keptNotice =
+    subject === "employee" && movable
+      ? equipmentKeptNotice(
+          movable.name,
+          equipment
+            .filter((row) => row.holderId === movable.id)
+            .map((row) => ({ ...row, place: placeName(row.placeId) })),
+        )
+      : null;
 
   function update(patch: Partial<Draft>) {
     setError(null);
-    setDraft((current) => applyAutomaticAnswers(catalog, { ...current, ...patch }));
+    setDraft((current) => ({ ...current, ...patch }));
   }
 
-  function resetFlow() {
+  function start(id: string | null) {
+    setError(null);
+    setPickingEmployee(false);
+    setDraft(draftFor(id));
+  }
+
+  function moveAnother() {
     submitting.current = false;
     requestId.current = crypto.randomUUID();
     setPending(false);
-    setError(null);
     setSuccess(null);
+    start(null);
+  }
+
+  function goBack() {
     setPickingEmployee(false);
-    setDraft(
-      applyAutomaticAnswers(catalog, {
-        type: "move",
-        itemId: null,
-        fromLocationId: null,
-        quantity: "",
-        toLocationId: null,
-        employeeId: null,
-        effectiveAtLocal: formatDateTimeLocal(new Date(), catalog.timeZone),
-        note: "",
-        amountConfirmed: false,
-      }),
-    );
+    if (step === "confirm" && choosesPlace) {
+      update({ toLocationId: null });
+    } else {
+      start(null);
+    }
   }
 
   async function confirm() {
-    if (submitting.current || pending) return;
-    const ready = applyAutomaticAnswers(catalog, draft);
-    if (!ready.itemId || !ready.fromLocationId) return;
+    if (submitting.current || !movable) return;
     submitting.current = true;
     setPending(true);
     setError(null);
+    let message: string;
     try {
       const result = await recordHandover({
         requestId: requestId.current,
-        type: ready.type,
-        itemId: ready.itemId,
-        quantity: ready.quantity,
-        fromLocationId: ready.fromLocationId,
-        toLocationId: ready.toLocationId,
-        employeeId: ready.employeeId,
-        effectiveAtLocal: ready.effectiveAtLocal,
-        note: ready.note,
+        subject,
+        subjectId: movable.id,
+        type: draft.type,
+        fromLocationId: movable.place?.id ?? null,
+        toLocationId: destination?.id ?? null,
+        employeeId: employee?.id ?? null,
+        effectiveAtLocal: draft.effectiveAtLocal,
+        note: draft.note,
       });
-      if (!result.ok) {
-        setError(result.message);
-        submitting.current = false;
-        setPending(false);
+      if (result.ok) {
+        setSuccess(
+          words.savedText(
+            movable.name,
+            destination?.name ?? text.status[subject].ended,
+          ),
+        );
         return;
       }
-      const savedItem = catalog.items.find((row) => row.id === ready.itemId);
-      setSuccess(
-        `${movementTypeLabel(ready.type)} ${savedItem?.name ?? "item"}.`,
-      );
+      message = result.message;
     } catch {
-      setError("The handover could not be saved. Try again.");
-      submitting.current = false;
-      setPending(false);
+      message = words.failed;
     }
+    setError(message);
+    submitting.current = false;
+    setPending(false);
   }
 
   if (success) {
     return (
       <div className="mx-auto flex w-full max-w-lg min-w-0 flex-col gap-4">
-        <h1 className="font-heading text-2xl font-semibold tracking-tight">
-          Handover saved
-        </h1>
+        <h1 className="font-heading text-2xl font-semibold tracking-tight">{words.saved}</h1>
         <p className="text-sm text-muted-foreground">{success}</p>
-        <Button className="h-12 text-base" onClick={resetFlow}>
-          Move another
+        <Button className="h-12 text-base" onClick={moveAnother}>
+          {words.another}
         </Button>
         <Link
           href="/"
           className={cn(buttonVariants({ variant: "outline" }), "h-12 text-base")}
         >
-          Back to home
+          {words.home}
         </Link>
       </div>
     );
   }
 
-  const sources = item ? sourcesFor(item, filled.type) : [];
-  const destinations = destinationsFor(catalog, filled.type, filled.fromLocationId);
-  const available = item ? availableAt(item, filled.fromLocationId) : 0;
-  const fromLocation = item?.locations.find(
-    (row) => row.locationId === filled.fromLocationId,
-  );
-  const toLocation = catalog.locations.find((row) => row.id === filled.toLocationId);
-  const employee = catalog.employees.find((row) => row.id === filled.employeeId);
-
+  const types = movable ? typesFor(subject, movable) : [];
   return (
-    <div className="mx-auto flex w-full max-w-lg min-w-0 flex-col gap-4 overflow-x-hidden pb-20">
-      <div>
-        <h1 className="font-heading text-2xl font-semibold tracking-tight">
-          Move item
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Record a handover, a return to the warehouse, or stock that was used.
-        </p>
-      </div>
+    <div className="mx-auto flex w-full max-w-lg min-w-0 flex-col gap-4 pb-20">
+      <h1 className="font-heading text-2xl font-semibold tracking-tight">
+        {words.title[subject]}
+      </h1>
 
-      {item ? (
+      {step === "pick" ? (
+        <nav className="grid grid-cols-2 gap-2">
+          {SUBJECTS.map((value) => (
+            <Link
+              key={value}
+              href={`/move?for=${value}`}
+              aria-current={value === subject ? "page" : undefined}
+              className={cn(
+                buttonVariants({ variant: value === subject ? "default" : "outline" }),
+                "h-11",
+              )}
+            >
+              {text.subjects[value].title}
+            </Link>
+          ))}
+        </nav>
+      ) : null}
+
+      {movable ? (
         <div className="rounded-xl border bg-card px-4 py-3">
-          <p className="font-medium">{item.name}</p>
-          <p className="text-sm text-muted-foreground">
-            {item.inventoryNumber}
-            {item.serialNumber ? ` · ${item.serialNumber}` : ""}
-          </p>
-          <p className="mt-1 text-sm break-words">{locationSummary(item)}</p>
+          <p className="font-medium break-words">{movable.name}</p>
+          {movable.details ? (
+            <p className="text-sm break-words text-muted-foreground">{movable.details}</p>
+          ) : null}
+          <p className="mt-1 text-sm break-words">{whereIs(subject, movable)}</p>
         </div>
       ) : null}
 
-      {item ? (
-        <div className="grid grid-cols-3 gap-2">
-          {(
-            [
-              ["move", "Move"],
-              ["return", "Return"],
-              ["use", "Used"],
-            ] as const
-          ).map(([value, label]) => (
+      {types.length > 1 ? (
+        <div className="grid auto-cols-fr grid-flow-col gap-2">
+          {types.map((type) => (
             <Button
-              key={value}
+              key={type}
               type="button"
-              variant={filled.type === value ? "default" : "outline"}
+              variant={draft.type === type ? "default" : "outline"}
+              aria-pressed={draft.type === type}
               className="h-12 text-sm"
-              onClick={() =>
-                update({
-                  type: value,
-                  fromLocationId: null,
-                  toLocationId: null,
-                })
-              }
+              disabled={pending}
+              onClick={() => update({ type })}
             >
-              {label}
+              {words.types[subject][type]}
             </Button>
           ))}
         </div>
       ) : null}
 
-      {error ? (
-        <Alert variant="destructive">
-          <AlertTitle>Could not save</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      ) : null}
-
-      {step === "item" ? (
-        catalog.items.length === 0 ? (
+      {step === "pick" ? (
+        movables.length === 0 ? (
           <p className="rounded-xl border border-dashed px-4 py-6 text-sm text-muted-foreground">
-            No equipment is on hand to move. Receive stock first.
+            {words.noneYet[subject]}
           </p>
         ) : (
           <SearchPicker
-            label="Which item?"
-            placeholder="Search name, inventory or serial"
-            empty="No matching equipment is on hand."
-            options={catalog.items.map((row) => ({
+            key="pick"
+            label={words.pick[subject]}
+            placeholder={words.pickPlaceholder[subject]}
+            empty={words.pickEmpty[subject]}
+            options={movables.map((row) => ({
               id: row.id,
               title: row.name,
-              subtitle: [row.inventoryNumber, row.serialNumber]
-                .filter(Boolean)
-                .join(" · "),
-              detail: locationSummary(row),
-              keywords: `${row.inventoryNumber} ${row.serialNumber ?? ""}`,
+              subtitle: row.details,
+              detail: whereIs(subject, row),
             }))}
-            onPick={(id) => {
-              const picked = catalog.items.find((row) => row.id === id);
-              update({
-                itemId: id,
-                fromLocationId: null,
-                toLocationId: null,
-                quantity: picked?.kind === "individual" ? "1" : "",
-                amountConfirmed: picked?.kind === "individual",
-              });
-            }}
+            onPick={start}
           />
         )
       ) : null}
 
-      {step === "source" && item ? (
-        sources.length === 0 ? (
-          <Alert>
-            <AlertTitle>Nothing to return</AlertTitle>
-            <AlertDescription>
-              This item is not at a site, so it cannot go back to the warehouse.
-            </AlertDescription>
-          </Alert>
-        ) : (
-          <SearchPicker
-            label="Where is it now?"
-            placeholder="Search locations"
-            empty="No matching location holds this item."
-            options={sources.map((row) => ({
-              id: row.locationId,
-              title: row.locationName,
-              subtitle:
-                item.kind === "quantity"
-                  ? `${formatQuantity(row.quantity, item.unit)} available`
-                  : (row.employeeName ?? "On site"),
-            }))}
-            onPick={(id) => update({ fromLocationId: id, toLocationId: null })}
-          />
-        )
-      ) : null}
-
-      {step === "amount" && item ? (
-        <form
-          className="flex flex-col gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const quantity = Number(draft.quantity);
-            if (!Number.isInteger(quantity) || quantity <= 0) {
-              setError("Quantity must be a whole number greater than zero.");
-              return;
-            }
-            update({ quantity: String(quantity), amountConfirmed: true });
-          }}
-        >
-          <Label htmlFor="move-quantity">How many?</Label>
-          <p className="text-sm text-muted-foreground">
-            {formatQuantity(available, item.unit)} available
-            {fromLocation ? ` at ${fromLocation.locationName}` : ""}.
-          </p>
-          <Input
-            id="move-quantity"
-            inputMode="numeric"
-            pattern="[0-9]*"
-            autoComplete="off"
-            value={draft.quantity}
-            onChange={(event) =>
-              setDraft((current) => ({
-                ...current,
-                quantity: event.target.value.replace(/[^\d]/g, ""),
-              }))
-            }
-            className="h-12 text-base"
-          />
-          <Button type="submit" className="h-12 text-base">
-            Continue
-          </Button>
-        </form>
-      ) : null}
-
-      {step === "destination" ? (
+      {step === "where" ? (
         <SearchPicker
-          label="Where is it going?"
-          placeholder="Search locations"
-          empty="No matching destination."
-          options={destinations.map((row) => ({
-            id: row.id,
-            title: row.name,
-            subtitle: row.kind === "warehouse" ? "Warehouse" : "Site",
-          }))}
+          key="where"
+          label={words.where}
+          placeholder={words.wherePlaceholder}
+          empty={words.whereEmpty}
+          options={places
+            .filter((place) => place.id !== movable?.place?.id)
+            .map((place) => ({ id: place.id, title: place.name }))}
           onPick={(id) => update({ toLocationId: id })}
         />
       ) : null}
 
-      {step === "confirm" && item ? (
+      {step === "confirm" && movable ? (
         <div className="flex flex-col gap-4">
           <div className="rounded-xl border px-4 py-3 text-sm">
-            <p>
-              <span className="text-muted-foreground">Action: </span>
-              {movementTypeLabel(filled.type)}
-            </p>
-            <p>
-              <span className="text-muted-foreground">From: </span>
-              {fromLocation?.locationName ?? "—"}
-            </p>
-            {filled.type !== "use" ? (
-              <p>
-                <span className="text-muted-foreground">To: </span>
-                {filled.type === "return"
-                  ? (catalog.warehouse?.name ?? "Warehouse")
-                  : (toLocation?.name ?? "—")}
-              </p>
-            ) : (
-              <p>
-                <span className="text-muted-foreground">To: </span>
-                Installed or written off
-              </p>
-            )}
-            {item.kind === "quantity" ? (
-              <p>
-                <span className="text-muted-foreground">Amount: </span>
-                {formatQuantity(Number(filled.quantity), item.unit)}
-              </p>
-            ) : null}
+            <Fact label={words.action} value={words.types[subject][draft.type]} />
+            {movable.place ? <Fact label={words.from} value={movable.place.name} /> : null}
+            <Fact
+              label={words.to}
+              value={destination?.name ?? text.status[subject].ended}
+            />
+            {losesHolder ? <p className="mt-1">{losesHolder}</p> : null}
           </div>
 
-          {catalog.employees.length > 0 ? (
+          {keptNotice ? (
+            <Alert>
+              <AlertTitle>{keptNotice.title}</AlertTitle>
+              <AlertDescription>
+                <p>{keptNotice.text}</p>
+                <ul className="list-disc pl-4">
+                  {keptNotice.items.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
+          {canChooseEmployee && employees.length > 0 ? (
             <div className="flex flex-col gap-2">
-              <Label>Employee (optional)</Label>
+              <Label htmlFor="move-employee">{words.employeeOptional}</Label>
               <Button
+                id="move-employee"
                 type="button"
                 variant="outline"
                 className="h-12 justify-start text-base"
+                aria-expanded={pickingEmployee}
                 onClick={() => setPickingEmployee((open) => !open)}
               >
-                {employee ? employee.name : "No employee"}
+                {employee?.name ?? text.records.noEmployee}
               </Button>
               {pickingEmployee ? (
                 <>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    className="h-12 justify-start text-base"
-                    onClick={() => {
-                      update({ employeeId: null });
-                      setPickingEmployee(false);
-                    }}
-                  >
-                    No employee
-                  </Button>
+                  {employee ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="h-12 justify-start text-base"
+                      onClick={() => {
+                        update({ employeeId: null });
+                        setPickingEmployee(false);
+                      }}
+                    >
+                      {text.records.noEmployee}
+                    </Button>
+                  ) : null}
                   <SearchPicker
-                    label="Handed to"
-                    placeholder="Search employees"
-                    empty="No matching employee."
-                    options={catalog.employees.map((row) => ({
+                    key="employee"
+                    label={words.employeePick}
+                    placeholder={words.employeePlaceholder}
+                    empty={words.pickEmpty.employee}
+                    options={employees.map((row) => ({
                       id: row.id,
                       title: row.name,
+                      detail: placeName(row.placeId)?.name,
                     }))}
                     onPick={(id) => {
                       update({ employeeId: id });
@@ -490,106 +408,63 @@ export function MoveFlow({
                   />
                 </>
               ) : null}
+              {siteNotice ? (
+                <Alert>
+                  <AlertDescription>{siteNotice}</AlertDescription>
+                </Alert>
+              ) : null}
             </div>
           ) : null}
 
           <div className="flex flex-col gap-2">
-            <Label htmlFor="move-when">Date and time</Label>
+            <Label htmlFor="move-when">{words.when}</Label>
             <Input
               id="move-when"
               type="datetime-local"
-              value={filled.effectiveAtLocal}
-              onChange={(event) =>
-                update({ effectiveAtLocal: event.target.value })
-              }
+              value={draft.effectiveAtLocal}
+              onChange={(event) => update({ effectiveAtLocal: event.target.value })}
               className="h-12 text-base"
             />
           </div>
 
           <div className="flex flex-col gap-2">
-            <Label htmlFor="move-note">Note (optional)</Label>
+            <Label htmlFor="move-note">{text.common.noteOptional}</Label>
             <Textarea
               id="move-note"
               value={draft.note}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, note: event.target.value }))
-              }
+              onChange={(event) => update({ note: event.target.value })}
               className="min-h-20 text-base"
             />
           </div>
 
-          <div className="sticky bottom-32 z-10 bg-background/95 py-2 backdrop-blur md:bottom-4">
+          <div className="sticky bottom-16 z-10 flex flex-col gap-2 bg-background/95 py-2 backdrop-blur md:bottom-0">
+            {error ? (
+              <Alert variant="destructive">
+                <AlertTitle>{words.couldNotSave}</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            ) : null}
             <Button
               type="button"
               className="h-12 w-full text-base"
               disabled={pending}
-              onClick={() => {
-                void confirm();
-              }}
+              onClick={() => void confirm()}
             >
-              {pending ? "Saving…" : "Confirm handover"}
+              {pending ? text.common.saving : words.confirm}
             </Button>
           </div>
         </div>
       ) : null}
 
-      {draft.itemId && step !== "item" ? (
+      {movable ? (
         <Button
           type="button"
           variant="ghost"
           className="h-12"
           disabled={pending}
-          onClick={() => {
-            if (step === "confirm") {
-              if (filled.type === "move" && destinations.length > 1) {
-                update({ toLocationId: null });
-                return;
-              }
-              if (item?.kind === "quantity") {
-                update({ quantity: "", amountConfirmed: false });
-                return;
-              }
-              if (sources.length > 1) {
-                update({
-                  fromLocationId: null,
-                  quantity: item?.kind === "individual" ? "1" : "",
-                  amountConfirmed: item?.kind === "individual",
-                });
-                return;
-              }
-              update({
-                itemId: initialItemId && startItem ? startItem.id : null,
-                fromLocationId: null,
-                toLocationId: null,
-                quantity: "",
-                amountConfirmed: false,
-              });
-              return;
-            }
-            if (step === "destination") {
-              if (item?.kind === "quantity") {
-                update({ quantity: "", amountConfirmed: false, toLocationId: null });
-                return;
-              }
-              if (sources.length > 1) {
-                update({ fromLocationId: null, toLocationId: null });
-                return;
-              }
-            }
-            if (step === "amount" && sources.length > 1) {
-              update({ fromLocationId: null, quantity: "", amountConfirmed: false });
-              return;
-            }
-            update({
-              itemId: initialItemId && startItem ? startItem.id : null,
-              fromLocationId: null,
-              toLocationId: null,
-              quantity: startItem?.kind === "individual" ? "1" : "",
-              amountConfirmed: startItem?.kind === "individual",
-            });
-          }}
+          onClick={goBack}
         >
-          Back
+          {text.common.back}
         </Button>
       ) : null}
     </div>

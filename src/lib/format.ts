@@ -1,16 +1,8 @@
 import { getAppTimezone } from "@/lib/env";
+import type { MovementType, PlacementStatus, Subject } from "@/lib/subjects";
+import { text } from "@/lib/text";
 
-export const MOVEMENT_TYPE_LABELS = {
-  receive: "Received",
-  move: "Moved",
-  return: "Returned to warehouse",
-  use: "Used or installed",
-  correction: "Correction",
-} as const;
-
-export type FormatMovementType = keyof typeof MOVEMENT_TYPE_LABELS;
-
-const EMPTY = "—";
+const EMPTY = text.common.none;
 
 function asDate(value: Date | string | null | undefined): Date | null {
   if (value == null || value === "") return null;
@@ -73,22 +65,32 @@ export function formatEuro(
   }).format(amount);
 }
 
-/** Quantity with its unit, for example 15 pcs or 10 m. */
-export function formatQuantity(
-  quantity: number | null | undefined,
-  unit: string | null | undefined,
-): string {
-  if (quantity == null || !Number.isFinite(quantity)) return EMPTY;
-  const trimmed = unit?.trim() || "pcs";
-  return `${quantity} ${trimmed}`;
+export function movementTypeLabel(subject: Subject, type: MovementType): string {
+  return text.movementTypes[subject][type];
 }
 
-export function movementTypeLabel(
-  type: string | null | undefined,
+/** "A → B". A correction can end nowhere, so pass the type of the movement it belongs to. */
+export function routeLabel(
+  row: {
+    subject: Subject;
+    type: MovementType;
+    fromLocationName: string | null;
+    toLocationName: string | null;
+  },
+  originalType = row.type,
 ): string {
-  if (!type) return EMPTY;
-  if (type in MOVEMENT_TYPE_LABELS) {
-    return MOVEMENT_TYPE_LABELS[type as FormatMovementType];
-  }
-  return type;
+  const { ended, unset } = text.status[row.subject];
+  const nowhere =
+    originalType === "use" ? ended : originalType === "correction" ? EMPTY : unset;
+  return text.history.route(row.fromLocationName, row.toLocationName ?? nowhere);
+}
+
+/** The site name, or why there is none. */
+export function placeLabel(row: {
+  subject: Subject;
+  status: PlacementStatus;
+  locationName: string | null;
+}): string {
+  if (row.status === "placed") return row.locationName ?? EMPTY;
+  return text.status[row.subject][row.status];
 }
