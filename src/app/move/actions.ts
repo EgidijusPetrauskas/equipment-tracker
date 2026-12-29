@@ -13,6 +13,7 @@ import {
   returnItem,
   use as recordUse,
   type MovementRecord,
+  type MovementWriteOptions,
 } from "@/lib/movements";
 import { requirePermission } from "@/lib/session";
 import { zonedDateTimeToUtc } from "./datetime";
@@ -200,36 +201,63 @@ async function saveHandover(
   actorUserId: string,
   input: ReturnType<typeof validateInput>,
 ): Promise<MovementRecord> {
+  const afterSave: MovementWriteOptions = {
+    afterSave: async (tx, record) => {
+      await logActivity(tx, {
+        actorUserId,
+        action: "movement.record",
+        entityType: "movement",
+        entityId: record.id,
+        details: {
+          type: record.type,
+          itemId: record.itemId,
+          quantity: record.quantity,
+        },
+      });
+    },
+  };
   if (input.type === "move") {
-    return move(actorUserId, {
-      itemId: input.itemId,
-      quantity: input.quantity,
-      fromLocationId: input.fromLocationId,
-      toLocationId: input.toLocationId!,
-      employeeId: input.employeeId,
-      effectiveAt: input.effectiveAt,
-      note: input.note,
-    });
+    return move(
+      actorUserId,
+      {
+        itemId: input.itemId,
+        quantity: input.quantity,
+        fromLocationId: input.fromLocationId,
+        toLocationId: input.toLocationId!,
+        employeeId: input.employeeId,
+        effectiveAt: input.effectiveAt,
+        note: input.note,
+      },
+      afterSave,
+    );
   }
   if (input.type === "return") {
-    return returnItem(actorUserId, {
+    return returnItem(
+      actorUserId,
+      {
+        itemId: input.itemId,
+        quantity: input.quantity,
+        fromLocationId: input.fromLocationId,
+        toLocationId: input.toLocationId!,
+        employeeId: input.employeeId,
+        effectiveAt: input.effectiveAt,
+        note: input.note,
+      },
+      afterSave,
+    );
+  }
+  return recordUse(
+    actorUserId,
+    {
       itemId: input.itemId,
       quantity: input.quantity,
       fromLocationId: input.fromLocationId,
-      toLocationId: input.toLocationId!,
       employeeId: input.employeeId,
       effectiveAt: input.effectiveAt,
       note: input.note,
-    });
-  }
-  return recordUse(actorUserId, {
-    itemId: input.itemId,
-    quantity: input.quantity,
-    fromLocationId: input.fromLocationId,
-    employeeId: input.employeeId,
-    effectiveAt: input.effectiveAt,
-    note: input.note,
-  });
+    },
+    afterSave,
+  );
 }
 
 export async function recordHandover(
@@ -261,17 +289,6 @@ export async function recordHandover(
     try {
       const record = await saveHandover(actor.id, parsed);
       await finishSubmission(parsed.requestId, record.id);
-      await logActivity(db, {
-        actorUserId: actor.id,
-        action: "movement.record",
-        entityType: "movement",
-        entityId: record.id,
-        details: {
-          type: record.type,
-          itemId: record.itemId,
-          quantity: record.quantity,
-        },
-      });
       revalidatePath("/");
       revalidatePath("/move");
       revalidatePath("/equipment");

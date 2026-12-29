@@ -668,24 +668,36 @@ export async function createEquipment(
 
   try {
     const quantity = parseQuantity(input.receive!.quantity, kind);
-    await receive(actorUserId, {
-      itemId: id,
-      quantity,
-      toLocationId: requiredText(input.receive!.toLocationId, "Receiving location", 36),
-      employeeId: optionalText(input.receive!.employeeId, "Employee", 36),
-      effectiveAt: input.receive!.effectiveAt,
-      note: optionalText(input.receive!.note, "Note", NOTE_MAX),
-    });
-    await logActivity(db, {
+    const toLocationId = requiredText(
+      input.receive!.toLocationId,
+      "Receiving location",
+      36,
+    );
+    await receive(
       actorUserId,
-      action: "equipment.receive",
-      entityType: "item",
-      entityId: id,
-      details: {
+      {
+        itemId: id,
         quantity,
-        toLocationId: input.receive!.toLocationId,
+        toLocationId,
+        employeeId: optionalText(input.receive!.employeeId, "Employee", 36),
+        effectiveAt: input.receive!.effectiveAt,
+        note: optionalText(input.receive!.note, "Note", NOTE_MAX),
       },
-    });
+      {
+        afterSave: async (tx) => {
+          await logActivity(tx, {
+            actorUserId,
+            action: "equipment.receive",
+            entityType: "item",
+            entityId: id,
+            details: {
+              quantity,
+              toLocationId,
+            },
+          });
+        },
+      },
+    );
   } catch (error) {
     await db.delete(items).where(eq(items.id, id));
     throw error;
@@ -765,21 +777,29 @@ export async function receiveMoreStock(
     );
   }
   const quantity = parseQuantity(input.quantity, item.kind);
-  await receive(actorUserId, {
-    itemId,
-    quantity,
-    toLocationId: requiredText(input.toLocationId, "Receiving location", 36),
-    employeeId: optionalText(input.employeeId, "Employee", 36),
-    effectiveAt: input.effectiveAt,
-    note: optionalText(input.note, "Note", NOTE_MAX),
-  });
-  await logActivity(db, {
+  const toLocationId = requiredText(input.toLocationId, "Receiving location", 36);
+  await receive(
     actorUserId,
-    action: "equipment.receive",
-    entityType: "item",
-    entityId: itemId,
-    details: { quantity, toLocationId: input.toLocationId },
-  });
+    {
+      itemId,
+      quantity,
+      toLocationId,
+      employeeId: optionalText(input.employeeId, "Employee", 36),
+      effectiveAt: input.effectiveAt,
+      note: optionalText(input.note, "Note", NOTE_MAX),
+    },
+    {
+      afterSave: async (tx) => {
+        await logActivity(tx, {
+          actorUserId,
+          action: "equipment.receive",
+          entityType: "item",
+          entityId: itemId,
+          details: { quantity, toLocationId },
+        });
+      },
+    },
+  );
 }
 
 export async function archiveEquipment(
@@ -1196,17 +1216,24 @@ export async function correctMovement(
   movementId: string,
   note?: string | null,
 ): Promise<void> {
-  const record = await correct(actorUserId, {
-    movementId,
-    note: optionalText(note, "Note", NOTE_MAX),
-  });
-  await logActivity(db, {
+  await correct(
     actorUserId,
-    action: "movement.correct",
-    entityType: "movement",
-    entityId: record.id,
-    details: { correctsMovementId: movementId, itemId: record.itemId },
-  });
+    {
+      movementId,
+      note: optionalText(note, "Note", NOTE_MAX),
+    },
+    {
+      afterSave: async (tx, record) => {
+        await logActivity(tx, {
+          actorUserId,
+          action: "movement.correct",
+          entityType: "movement",
+          entityId: record.id,
+          details: { correctsMovementId: movementId, itemId: record.itemId },
+        });
+      },
+    },
+  );
 }
 
 export function publicErrorMessage(error: unknown): string {

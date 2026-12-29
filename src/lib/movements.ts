@@ -1,7 +1,7 @@
 import "server-only";
 
 import { and, eq } from "drizzle-orm";
-import { db } from "@/db";
+import { db, type Database } from "@/db";
 import { lockItemForUpdate } from "@/db/lock";
 import {
   employees,
@@ -117,6 +117,15 @@ export type UseInput = {
 export type CorrectInput = {
   movementId: string;
   note?: string | null;
+};
+
+type MovementTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+export type MovementWriteOptions = {
+  afterSave?: (
+    tx: MovementTransaction,
+    record: MovementRecord,
+  ) => Promise<void>;
 };
 
 type ItemRow = typeof items.$inferSelect;
@@ -294,6 +303,7 @@ async function saveMovement(options: {
   note: string | null;
   correctsMovementId: string | null;
   recordedAt: Date;
+  afterSave?: MovementWriteOptions["afterSave"];
 }): Promise<MovementRecord> {
   return db.transaction(async (tx) => {
     await lockItemForUpdate(tx, options.itemId);
@@ -389,6 +399,10 @@ async function saveMovement(options: {
       throw error;
     }
 
+    if (options.afterSave) {
+      await options.afterSave(tx, record);
+    }
+
     return record;
   });
 }
@@ -405,6 +419,7 @@ async function loadItemOrThrow(itemId: string): Promise<ItemRow> {
 export async function receive(
   actorUserId: string,
   input: ReceiveInput,
+  options?: MovementWriteOptions,
 ): Promise<MovementRecord> {
   const actor = await requireActor(actorUserId);
   const item = await loadItemOrThrow(requireId(input.itemId, "Item"));
@@ -426,12 +441,14 @@ export async function receive(
     note: normalizeNote(input.note),
     correctsMovementId: null,
     recordedAt: now,
+    afterSave: options?.afterSave,
   });
 }
 
 export async function move(
   actorUserId: string,
   input: MoveInput,
+  options?: MovementWriteOptions,
 ): Promise<MovementRecord> {
   const actor = await requireActor(actorUserId);
   const item = await loadItemOrThrow(requireId(input.itemId, "Item"));
@@ -461,6 +478,7 @@ export async function move(
     note: normalizeNote(input.note),
     correctsMovementId: null,
     recordedAt: now,
+    afterSave: options?.afterSave,
   });
 }
 
@@ -468,6 +486,7 @@ export async function move(
 export async function returnItem(
   actorUserId: string,
   input: ReturnInput,
+  options?: MovementWriteOptions,
 ): Promise<MovementRecord> {
   const actor = await requireActor(actorUserId);
   const item = await loadItemOrThrow(requireId(input.itemId, "Item"));
@@ -509,12 +528,14 @@ export async function returnItem(
     note: normalizeNote(input.note),
     correctsMovementId: null,
     recordedAt: now,
+    afterSave: options?.afterSave,
   });
 }
 
 export async function use(
   actorUserId: string,
   input: UseInput,
+  options?: MovementWriteOptions,
 ): Promise<MovementRecord> {
   const actor = await requireActor(actorUserId);
   const item = await loadItemOrThrow(requireId(input.itemId, "Item"));
@@ -536,12 +557,14 @@ export async function use(
     note: normalizeNote(input.note),
     correctsMovementId: null,
     recordedAt: now,
+    afterSave: options?.afterSave,
   });
 }
 
 export async function correct(
   actorUserId: string,
   input: CorrectInput,
+  options?: MovementWriteOptions,
 ): Promise<MovementRecord> {
   const actor = await requireActor(actorUserId);
   const movementId = requireId(input.movementId, "Movement");
@@ -585,5 +608,6 @@ export async function correct(
     note: normalizeNote(input.note),
     correctsMovementId: original.id,
     recordedAt: now,
+    afterSave: options?.afterSave,
   });
 }
