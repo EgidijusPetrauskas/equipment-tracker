@@ -8,6 +8,7 @@ export const AUTH_ORIGIN = process.env.BETTER_AUTH_URL || "http://127.0.0.1:4314
 export type TestRole = "admin" | "manager" | "accountant";
 
 export async function resetAuthTables(pool: mysql.Pool) {
+  await pool.query("delete from movements");
   await pool.query("delete from activity_log");
   await pool.query("delete from two_factor");
   await pool.query("delete from rate_limit");
