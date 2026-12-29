@@ -37,6 +37,8 @@ const ACTION_SENTENCES: Record<string, string> = {
   "movement.move": "recorded a move",
   "movement.return": "recorded a return",
   "movement.use": "recorded a use",
+  "movement.repair": "recorded a repair",
+  "movement.repair_done": "recorded a return from repair",
   "movement.correct": "recorded a correction",
   "movement.correction": "recorded a correction",
 };

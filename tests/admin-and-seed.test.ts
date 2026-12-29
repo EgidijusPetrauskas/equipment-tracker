@@ -107,7 +107,7 @@ describe("first admin and sample data", () => {
       "select distinct type from movements",
     );
     expect(types.map((row) => row.type).sort()).toEqual(
-      ["correction", "move", "receive", "return", "use"].sort(),
+      ["correction", "move", "receive", "repair", "repair_done", "return"].sort(),
     );
 
     const [backdated] = await pool.query<mysql.RowDataPacket[]>(

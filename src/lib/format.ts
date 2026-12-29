@@ -1,5 +1,5 @@
 import { getAppTimezone } from "@/lib/env";
-import type { MovementType, PlacementStatus, Subject } from "@/lib/subjects";
+import { isRepairType, type MovementType, type PlacementStatus, type Subject } from "@/lib/subjects";
 import { text } from "@/lib/text";
 
 const EMPTY = text.common.none;
@@ -79,6 +79,7 @@ export function routeLabel(
   },
   originalType = row.type,
 ): string {
+  if (isRepairType(originalType) && row.toLocationName) return row.toLocationName;
   const { ended, unset } = text.status[row.subject];
   const nowhere =
     originalType === "use" ? ended : originalType === "correction" ? EMPTY : unset;

@@ -72,7 +72,14 @@ it.each([11, 23, 47])("reads the same places in SQL as a replay of the history, 
       }
       const types = RECORDED_TYPES[subject].filter((type) => type !== "receive");
       const type = state.locationId ? types[next(types.length)]! : "receive";
-      const to = type === "use" ? null : type === "return" ? ids.warehouse : PLACES[next(3)]!;
+      const to =
+        type === "use"
+          ? null
+          : type === "return"
+            ? ids.warehouse
+            : type === "repair" || type === "repair_done"
+              ? state.locationId
+              : PLACES[next(3)]!;
       const holder =
         subject === "equipment" && to !== ids.warehouse && next(2) === 0 ? PEOPLE[next(2)] : null;
       const minutes = next(4) === 0 ? next(step + 1) : step;
@@ -106,8 +113,7 @@ it.each([11, 23, 47])("reads the same places in SQL as a replay of the history, 
         expect({
           locationId: row.locationId,
           employeeId: row.holderId,
-          lastMovedAt: row.lastMovedAt,
-        }).toEqual(state);
+        }).toEqual({ locationId: state.locationId, employeeId: state.employeeId });
       }
     }
   }

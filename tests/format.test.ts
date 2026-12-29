@@ -24,6 +24,8 @@ describe("display helpers", () => {
     expect(movementTypeLabel("equipment", "receive")).toBe("Added");
     expect(movementTypeLabel("equipment", "return")).toBe("Returned to warehouse");
     expect(movementTypeLabel("equipment", "use")).toBe("Written off");
+    expect(movementTypeLabel("equipment", "repair")).toBe("Sent to repair");
+    expect(movementTypeLabel("equipment", "repair_done")).toBe("Back from repair");
     expect(movementTypeLabel("employee", "receive")).toBe("Set to a site");
     expect(movementTypeLabel("employee", "use")).toBe("Left the company");
     expect(movementTypeLabel("employee", "correction")).toBe("Correction");

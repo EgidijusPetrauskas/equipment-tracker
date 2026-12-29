@@ -54,6 +54,7 @@ function MoveLinks({ row }: { row: PlacedRow }) {
   if (row.status !== "placed") {
     return <MoveLink row={row} type="receive" label={labels.setSite} primary />;
   }
+  const words = text.subjects.equipment;
   return (
     <>
       <MoveLink row={row} type="move" label={labels.move} primary />
@@ -61,7 +62,11 @@ function MoveLinks({ row }: { row: PlacedRow }) {
         <MoveLink row={row} type="return" label={labels.returnToWarehouse} />
       ) : null}
       {row.subject === "equipment" ? (
-        <MoveLink row={row} type="use" label={text.subjects.equipment.end} />
+        row.inRepair ? (
+          <MoveLink row={row} type="repair_done" label={words.backFromRepair} />
+        ) : (
+          <MoveLink row={row} type="repair" label={words.sendToRepair} />
+        )
       ) : null}
     </>
   );
@@ -98,6 +103,9 @@ function WhereNow({ row }: { row: PlacedRow }) {
       <p className="text-muted-foreground">
         {labels.since} {formatDateTime(row.lastMovedAt)}
       </p>
+      {row.inRepair ? (
+        <p className="font-medium">{labels.inRepairSince(formatDateTime(row.repairSince))}</p>
+      ) : null}
     </div>
   );
 }
@@ -151,6 +159,7 @@ async function SubjectDetail({ subject, params, searchParams }: Props) {
           {row.status === "ended" ? (
             <Badge variant="secondary">{text.status[subject].ended}</Badge>
           ) : null}
+          {row.inRepair ? <Badge variant="secondary">{labels.inRepair}</Badge> : null}
         </div>
         <p className="text-sm text-muted-foreground">{facts.filter(Boolean).join(" · ")}</p>
       </div>

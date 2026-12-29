@@ -33,6 +33,7 @@ function toMoveEquipment(row: PlacedRow): MoveEquipment {
     status: row.status,
     placeId: row.locationId,
     holderId: row.holderId,
+    inRepair: row.inRepair,
   };
 }
 

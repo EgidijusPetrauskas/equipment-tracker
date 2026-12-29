@@ -1,4 +1,4 @@
-import { iterateReportMovements, loadReportPlacements } from "@/app/reports/data";
+import { loadMonthReport } from "@/app/reports/data";
 import {
   createReportWorkbookFile,
   openReportWorkbookFile,
@@ -33,16 +33,8 @@ export async function GET(request: Request) {
 
     const url = new URL(request.url);
     const query = parseReportQuery(reportQueryFromSearchParams(url.searchParams));
-    const [equipment, employees] = await Promise.all([
-      loadReportPlacements("equipment", query),
-      loadReportPlacements("employee", query),
-    ]);
-    filePath = await createReportWorkbookFile({
-      query,
-      equipment,
-      employees,
-      movements: iterateReportMovements(query),
-    });
+    const report = await loadMonthReport(query);
+    filePath = await createReportWorkbookFile({ query, report });
 
     const stream = openReportWorkbookFile(filePath);
     const cleanup = () => {

@@ -12,6 +12,7 @@ import {
   RECORD_PAGE_SIZE,
   type PageResult,
 } from "@/lib/paging";
+import { replayRepairs, type RepairEvent } from "@/lib/repairs";
 import type { MovementType, PlacementStatus, Subject } from "@/lib/subjects";
 import {
   resolveAsOfInstant,
@@ -49,7 +50,11 @@ export type PlacedRow = {
   /** Who has the equipment. Always empty for employees and for anything in the warehouse. */
   holderId: string | null;
   holderName: string | null;
+  /** The last movement that changed where it is. Repair records do not count. */
   lastMovedAt: Date | null;
+  /** Equipment only. */
+  inRepair: boolean;
+  repairSince: Date | null;
 };
 
 export type PlacementFilters = {
@@ -253,6 +258,8 @@ function toPlacedRow(subject: Subject, row: RowDataPacket): PlacedRow {
     holderId: asText(row.holderId),
     holderName: asText(row.holderName),
     lastMovedAt: asDate(row.lastMovedAt),
+    inRepair: false,
+    repairSince: null,
   };
 }
 
@@ -278,7 +285,57 @@ export async function listPlacements(
      ${window ? "LIMIT ? OFFSET ?" : ""}`,
     params,
   );
-  return rows.map((row) => toPlacedRow(subject, row));
+  const placed = rows.map((row) => toPlacedRow(subject, row));
+  if (subject === "equipment" && placed.length > 0) {
+    await addRepairState(placed, asOf, read);
+  }
+  return placed;
+}
+
+/** Repair state and the last real move, from each item's repair records and its last non-repair movement. */
+async function addRepairState(rows: PlacedRow[], asOf: Date, read: Reader) {
+  const itemIds = rows.map((row) => row.id);
+  const repairRows = await read(
+    `SELECT id, item_id AS itemId, type, corrects_movement_id AS correctsMovementId,
+       from_location_id AS fromLocationId, to_location_id AS toLocationId,
+       employee_id AS employeeId, effective_at AS effectiveAt, recorded_at AS recordedAt
+     FROM movements
+     WHERE item_id IN (${placeholders(itemIds.length)}) AND effective_at <= ?
+       AND (type IN ('repair', 'repair_done') OR corrects_movement_id IS NOT NULL)`,
+    [...itemIds, asOf],
+  );
+  const movedRows = await read(
+    `SELECT m.item_id AS itemId, MAX(m.effective_at) AS movedAt
+     FROM movements m
+     LEFT JOIN movements c ON c.id = m.corrects_movement_id
+     WHERE m.item_id IN (${placeholders(itemIds.length)}) AND m.effective_at <= ?
+       AND m.type NOT IN ('repair', 'repair_done')
+       AND (c.id IS NULL OR c.type NOT IN ('repair', 'repair_done'))
+     GROUP BY m.item_id`,
+    [...itemIds, asOf],
+  );
+  const eventsByItem = new Map<string, RepairEvent[]>();
+  for (const row of repairRows) {
+    const list = eventsByItem.get(String(row.itemId)) ?? [];
+    list.push({
+      id: String(row.id),
+      type: String(row.type),
+      correctsMovementId: asText(row.correctsMovementId),
+      fromLocationId: asText(row.fromLocationId),
+      toLocationId: asText(row.toLocationId),
+      employeeId: asText(row.employeeId),
+      effectiveAt: asDate(row.effectiveAt)!,
+      recordedAt: asDate(row.recordedAt)!,
+    });
+    eventsByItem.set(String(row.itemId), list);
+  }
+  const movedAt = new Map(movedRows.map((row) => [String(row.itemId), asDate(row.movedAt)]));
+  for (const row of rows) {
+    const repair = replayRepairs(eventsByItem.get(row.id) ?? []);
+    row.inRepair = repair.inRepair && row.status === "placed";
+    row.repairSince = row.inRepair ? repair.since : null;
+    if (movedAt.has(row.id)) row.lastMovedAt = movedAt.get(row.id) ?? row.lastMovedAt;
+  }
 }
 
 export async function countPlacements(

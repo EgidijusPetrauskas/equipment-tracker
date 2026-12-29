@@ -18,7 +18,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Equipment Tracker",
-  description: "Record equipment movements and see where everything was on any date.",
+  description: "Record equipment movements and repairs, and see where everything was in a chosen month.",
 };
 
 async function SessionShell({ children }: { children: React.ReactNode }) {

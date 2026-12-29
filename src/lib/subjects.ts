@@ -15,17 +15,31 @@ export function subjectHref(subject: Subject, id: string): string {
   return `${SUBJECT_PATHS[subject]}/${id}`;
 }
 
-/** Movement types a person can record by hand. A correction has its own action. */
+/**
+ * Movement types a person can record by hand. A correction has its own action.
+ * `use` is kept only so that old write-off records stay readable. Equipment can no longer be written off.
+ */
 export const RECORDED_TYPES: Record<Subject, readonly RecordedType[]> = {
-  equipment: ["receive", "move", "return", "use"],
+  equipment: ["receive", "move", "return", "repair", "repair_done"],
   employee: ["receive", "move", "use"],
 };
-export type RecordedType = "receive" | "move" | "return" | "use";
+export type RecordedType =
+  | "receive"
+  | "move"
+  | "return"
+  | "use"
+  | "repair"
+  | "repair_done";
 export type MovementType = RecordedType | "correction";
+
+/** Repair records leave the equipment where it is. */
+export function isRepairType(type: string): type is "repair" | "repair_done" {
+  return type === "repair" || type === "repair_done";
+}
 
 /**
  * placed: at the warehouse or a site.
- * ended: equipment is written off, or an employee has left.
+ * ended: an old record says the equipment was written off, or an employee has left.
  * unset: no location has been recorded.
  */
 export type PlacementStatus = "placed" | "ended" | "unset";
