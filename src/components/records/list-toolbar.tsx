@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { recordsHref } from "@/lib/paging";
 import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
 
 export function ListToolbar({
   search,
@@ -10,6 +11,7 @@ export function ListToolbar({
   addHref,
   addLabel,
   extra,
+  kind,
 }: {
   search: string;
   archived: boolean;
@@ -17,12 +19,20 @@ export function ListToolbar({
   addHref?: string;
   addLabel?: string;
   extra?: React.ReactNode;
+  kind?: string;
 }) {
+  const activeHref = recordsHref(basePath, { q: search, kind });
+  const archivedHref = recordsHref(basePath, {
+    q: search,
+    kind,
+    view: "archived",
+  });
+
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-2">
         <Link
-          href={basePath}
+          href={activeHref}
           className={cn(
             buttonVariants({ variant: archived ? "outline" : "default" }),
             "h-11 px-4",
@@ -31,7 +41,7 @@ export function ListToolbar({
           Active
         </Link>
         <Link
-          href={`${basePath}?view=archived`}
+          href={archivedHref}
           className={cn(
             buttonVariants({ variant: archived ? "default" : "outline" }),
             "h-11 px-4",

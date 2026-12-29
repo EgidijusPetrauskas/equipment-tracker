@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { ListPager } from "@/components/records/list-pager";
 import { ListToolbar } from "@/components/records/list-toolbar";
 import {
   RecordsEmpty,
@@ -17,6 +18,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatEuro, formatQuantity } from "@/lib/format";
+import { parsePage, recordsHref } from "@/lib/paging";
 import { listEquipment } from "@/lib/records";
 import { loadRecordsViewer } from "@/lib/records-view";
 
@@ -36,7 +38,7 @@ function locationSummary(
 async function EquipmentList({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; view?: string; kind?: string }>;
+  searchParams: Promise<{ q?: string; view?: string; kind?: string; page?: string }>;
 }) {
   const viewer = await loadRecordsViewer();
   if (!viewer.user) {
@@ -50,7 +52,18 @@ async function EquipmentList({
     params.kind === "individual" || params.kind === "quantity"
       ? params.kind
       : "all";
-  const rows = await listEquipment({ search, archived, kind });
+  const result = await listEquipment({
+    search,
+    archived,
+    kind,
+    page: parsePage(params.page),
+  });
+  const rows = result.rows;
+  const listParams = {
+    q: search,
+    view: archived ? "archived" : undefined,
+    kind,
+  };
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-5">
@@ -68,6 +81,7 @@ async function EquipmentList({
         basePath="/equipment"
         addHref={viewer.canWriteEquipment && !archived ? "/equipment/new" : undefined}
         addLabel="Add equipment"
+        kind={kind}
         extra={
           <select
             name="kind"
@@ -156,6 +170,20 @@ async function EquipmentList({
               </TableBody>
             </Table>
           </div>
+          <ListPager
+            page={result.page}
+            pageCount={result.pageCount}
+            total={result.total}
+            noun="items"
+            previousHref={recordsHref("/equipment", {
+              ...listParams,
+              page: result.page - 1,
+            })}
+            nextHref={recordsHref("/equipment", {
+              ...listParams,
+              page: result.page + 1,
+            })}
+          />
         </>
       )}
     </div>
@@ -165,7 +193,7 @@ async function EquipmentList({
 export default function EquipmentPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; view?: string; kind?: string }>;
+  searchParams: Promise<{ q?: string; view?: string; kind?: string; page?: string }>;
 }) {
   return (
     <Suspense fallback={<RecordsLoading label="equipment" />}>

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { ListPager } from "@/components/records/list-pager";
 import { ListToolbar } from "@/components/records/list-toolbar";
 import {
   RecordsEmpty,
@@ -16,13 +17,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { parsePage, recordsHref } from "@/lib/paging";
 import { listSites } from "@/lib/records";
 import { loadRecordsViewer } from "@/lib/records-view";
 
 async function SitesList({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; view?: string }>;
+  searchParams: Promise<{ q?: string; view?: string; page?: string }>;
 }) {
   const viewer = await loadRecordsViewer();
   if (!viewer.user) {
@@ -31,7 +33,16 @@ async function SitesList({
   const params = await searchParams;
   const search = params.q?.trim() ?? "";
   const archived = params.view === "archived";
-  const rows = await listSites({ search, archived });
+  const result = await listSites({
+    search,
+    archived,
+    page: parsePage(params.page),
+  });
+  const rows = result.rows;
+  const listParams = {
+    q: search,
+    view: archived ? "archived" : undefined,
+  };
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-5">
@@ -118,6 +129,20 @@ async function SitesList({
               </TableBody>
             </Table>
           </div>
+          <ListPager
+            page={result.page}
+            pageCount={result.pageCount}
+            total={result.total}
+            noun="sites"
+            previousHref={recordsHref("/sites", {
+              ...listParams,
+              page: result.page - 1,
+            })}
+            nextHref={recordsHref("/sites", {
+              ...listParams,
+              page: result.page + 1,
+            })}
+          />
         </>
       )}
     </div>
@@ -127,7 +152,7 @@ async function SitesList({
 export default function SitesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; view?: string }>;
+  searchParams: Promise<{ q?: string; view?: string; page?: string }>;
 }) {
   return (
     <Suspense fallback={<RecordsLoading label="sites" />}>

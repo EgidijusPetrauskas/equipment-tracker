@@ -5,7 +5,7 @@ import {
   RecordsLoading,
   RecordsSignIn,
 } from "@/components/records/page-states";
-import { getEmployeeDetail } from "@/lib/records";
+import { getEmployeeRecord } from "@/lib/records";
 import { loadRecordsViewer } from "@/lib/records-view";
 
 async function EditEmployee({
@@ -26,7 +26,7 @@ async function EditEmployee({
     );
   }
   const { id } = await params;
-  const detail = await getEmployeeDetail(id);
+  const detail = await getEmployeeRecord(id);
   if (!detail) notFound();
 
   return (

@@ -5,7 +5,7 @@ import {
   RecordsLoading,
   RecordsSignIn,
 } from "@/components/records/page-states";
-import { getEquipmentDetail } from "@/lib/records";
+import { getEquipmentRecord } from "@/lib/records";
 import { loadRecordsViewer } from "@/lib/records-view";
 
 async function EditEquipment({
@@ -26,7 +26,7 @@ async function EditEquipment({
     );
   }
   const { id } = await params;
-  const detail = await getEquipmentDetail(id);
+  const detail = await getEquipmentRecord(id);
   if (!detail) notFound();
 
   return (

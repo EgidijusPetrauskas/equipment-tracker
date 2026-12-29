@@ -6,7 +6,7 @@ import {
   RecordsSignIn,
 } from "@/components/records/page-states";
 import {
-  getEquipmentDetail,
+  getEquipmentRecord,
   listActiveEmployees,
   listActiveLocations,
   toDateTimeLocalValue,
@@ -31,7 +31,7 @@ async function ReceiveStock({
     );
   }
   const { id } = await params;
-  const detail = await getEquipmentDetail(id);
+  const detail = await getEquipmentRecord(id);
   if (!detail) notFound();
   if (detail.item.kind !== "quantity") {
     return (

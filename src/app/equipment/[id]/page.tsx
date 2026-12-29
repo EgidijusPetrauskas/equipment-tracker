@@ -8,6 +8,7 @@ import {
 } from "@/app/equipment/actions";
 import { ConfirmAction } from "@/components/records/confirm-action";
 import { HistoryList } from "@/components/records/history-list";
+import { ListPager } from "@/components/records/list-pager";
 import {
   RecordsLoading,
   RecordsSignIn,
@@ -16,21 +17,27 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatEuro, formatQuantity } from "@/lib/format";
+import { parsePage, recordsHref } from "@/lib/paging";
 import { getEquipmentDetail } from "@/lib/records";
 import { loadRecordsViewer } from "@/lib/records-view";
 import { cn } from "@/lib/utils";
 
 async function EquipmentDetail({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ historyPage?: string }>;
 }) {
   const viewer = await loadRecordsViewer();
   if (!viewer.user) {
     return <RecordsSignIn message={viewer.error ?? "Sign in to continue."} />;
   }
   const { id } = await params;
-  const detail = await getEquipmentDetail(id);
+  const query = await searchParams;
+  const detail = await getEquipmentDetail(id, {
+    historyPage: parsePage(query.historyPage),
+  });
   if (!detail) notFound();
 
   const { item, locations, history, hasHistory } = detail;
@@ -167,10 +174,24 @@ async function EquipmentDetail({
       <section className="flex flex-col gap-3">
         <h2 className="font-heading text-lg font-medium">History</h2>
         <HistoryList
-          rows={history}
+          rows={history.rows}
           canCorrect={viewer.canCorrectMovements && !item.archived}
           itemId={item.id}
         />
+        {history.total > 0 ? (
+          <ListPager
+            page={history.page}
+            pageCount={history.pageCount}
+            total={history.total}
+            noun="movements"
+            previousHref={recordsHref(`/equipment/${item.id}`, {
+              historyPage: history.page - 1,
+            })}
+            nextHref={recordsHref(`/equipment/${item.id}`, {
+              historyPage: history.page + 1,
+            })}
+          />
+        ) : null}
       </section>
     </div>
   );
@@ -178,12 +199,14 @@ async function EquipmentDetail({
 
 export default function EquipmentDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ historyPage?: string }>;
 }) {
   return (
     <Suspense fallback={<RecordsLoading label="equipment" />}>
-      <EquipmentDetail params={params} />
+      <EquipmentDetail params={params} searchParams={searchParams} />
     </Suspense>
   );
 }

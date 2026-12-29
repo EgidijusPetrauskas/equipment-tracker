@@ -5,7 +5,7 @@ import {
   RecordsLoading,
   RecordsSignIn,
 } from "@/components/records/page-states";
-import { getSiteDetail } from "@/lib/records";
+import { getSiteRecord } from "@/lib/records";
 import { loadRecordsViewer } from "@/lib/records-view";
 
 async function EditSite({
@@ -26,7 +26,7 @@ async function EditSite({
     );
   }
   const { id } = await params;
-  const detail = await getSiteDetail(id);
+  const detail = await getSiteRecord(id);
   if (!detail) notFound();
 
   return (

@@ -32,7 +32,15 @@ function groupHistory(rows: MovementHistoryRow[]): Array<{
       }
       return { original, corrections };
     })
-    .reverse();
+    .sort((a, b) => {
+      const byEffective =
+        b.original.effectiveAt.getTime() - a.original.effectiveAt.getTime();
+      if (byEffective !== 0) return byEffective;
+      const byRecorded =
+        b.original.recordedAt.getTime() - a.original.recordedAt.getTime();
+      if (byRecorded !== 0) return byRecorded;
+      return b.original.id.localeCompare(a.original.id);
+    });
 }
 
 function MovementFacts({
