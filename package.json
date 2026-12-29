@@ -12,7 +12,7 @@
     "start": "next start -H 127.0.0.1 -p 43147",
     "start:standalone": "node scripts/start-standalone.mjs",
     "lint": "eslint",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
