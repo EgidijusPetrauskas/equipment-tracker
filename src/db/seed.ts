@@ -1,5 +1,6 @@
 import "dotenv/config";
-import { hashPassword } from "better-auth/crypto";
+import { hashPassword, symmetricEncrypt } from "better-auth/crypto";
+import { getBetterAuthSecret } from "../lib/env";
 import mysql from "mysql2/promise";
 import { getDatabaseUrl } from "../lib/env";
 
@@ -61,6 +62,8 @@ async function main() {
     const now = utc("2026-03-20T12:00:00.000Z");
     const managerId = "11111111-1111-4111-8111-111111111111";
     const accountantId = "22222222-2222-4222-8222-222222222222";
+    const sampleAdminId = "33333333-3333-4333-8333-333333333333";
+    const pendingId = "44444444-4444-4444-8444-444444444444";
     const warehouseId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     const vilniusId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
     const kaunasId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -73,6 +76,17 @@ async function main() {
 
     const managerHash = await hashPassword("sample-manager");
     const accountantHash = await hashPassword("sample-accountant");
+    const sampleAdminHash = await hashPassword("sample-admin");
+    const pendingHash = await hashPassword("sample-temp-pass");
+    const sampleAdminTotpSecret = "local-admin-totp-secret-32chars!!";
+    const encryptedAdminSecret = await symmetricEncrypt({
+      key: getBetterAuthSecret(),
+      data: sampleAdminTotpSecret,
+    });
+    const encryptedAdminBackupCodes = await symmetricEncrypt({
+      key: getBetterAuthSecret(),
+      data: JSON.stringify(["LOCAL-ADMIN-BACKUP"]),
+    });
 
     const connection = await pool.getConnection();
     try {
@@ -83,13 +97,22 @@ async function main() {
           (id, name, email, email_verified, created_at, updated_at, role, banned, two_factor_enabled, must_change_password)
          values
           (?, 'Ruta Manager', 'manager@example.local', 1, ?, ?, 'manager', 0, 0, 0),
-          (?, 'Petras Accountant', 'accountant@example.local', 1, ?, ?, 'accountant', 0, 0, 0)`,
-        [managerId, now, now, accountantId, now, now],
+          (?, 'Petras Accountant', 'accountant@example.local', 1, ?, ?, 'accountant', 0, 0, 0),
+          (?, 'Sample Admin', 'admin@example.local', 1, ?, ?, 'admin', 0, 1, 0),
+          (?, 'Pending User', 'pending@example.local', 1, ?, ?, 'manager', 0, 0, 1)`,
+        [
+          managerId, now, now,
+          accountantId, now, now,
+          sampleAdminId, now, now,
+          pendingId, now, now,
+        ],
       );
       await connection.query(
         `insert into account
           (id, account_id, provider_id, user_id, password, created_at, updated_at)
          values
+          (?, ?, 'credential', ?, ?, ?, ?),
+          (?, ?, 'credential', ?, ?, ?, ?),
           (?, ?, 'credential', ?, ?, ?, ?),
           (?, ?, 'credential', ?, ?, ?, ?)`,
         [
@@ -105,6 +128,29 @@ async function main() {
           accountantHash,
           now,
           now,
+          "33333333-3333-4333-8333-333333333333",
+          sampleAdminId,
+          sampleAdminId,
+          sampleAdminHash,
+          now,
+          now,
+          "34444444-4444-4444-8444-444444444444",
+          pendingId,
+          pendingId,
+          pendingHash,
+          now,
+          now,
+        ],
+      );
+      await connection.query(
+        `insert into two_factor
+          (id, secret, backup_codes, user_id, verified, failed_verification_count)
+         values (?, ?, ?, ?, 1, 0)`,
+        [
+          "35555555-5555-4555-8555-555555555555",
+          encryptedAdminSecret,
+          encryptedAdminBackupCodes,
+          sampleAdminId,
         ],
       );
 

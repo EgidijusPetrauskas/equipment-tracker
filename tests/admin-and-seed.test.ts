@@ -20,6 +20,9 @@ describe("first admin and sample data", () => {
     await pool.query("delete from items");
     await pool.query("delete from employees");
     await pool.query("delete from locations");
+    await pool.query("delete from two_factor");
+    await pool.query("delete from rate_limit");
+    await pool.query("delete from verification");
     await pool.query("delete from account");
     await pool.query("delete from session");
     await pool.query("delete from `user`");

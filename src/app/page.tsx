@@ -1,6 +1,8 @@
 import { StubPage } from "@/components/stub-page";
+import { requireAppPage } from "@/lib/session";
 
-export default function HomePage() {
+export default async function HomePage() {
+  await requireAppPage();
   return (
     <StubPage
       title="Home"

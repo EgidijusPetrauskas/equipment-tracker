@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import { AppShell } from "@/components/app-shell";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { getCurrentUser } from "@/lib/session";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -19,6 +21,11 @@ export const metadata: Metadata = {
   description: "Record equipment movements and see where everything was on any date.",
 };
 
+async function SessionShell({ children }: { children: React.ReactNode }) {
+  const user = await getCurrentUser();
+  return <AppShell user={user}>{children}</AppShell>;
+}
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
@@ -27,7 +34,15 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col">
         <TooltipProvider>
-          <AppShell>{children}</AppShell>
+          <Suspense
+            fallback={
+              <div className="flex min-h-full flex-1 items-center justify-center text-sm text-muted-foreground">
+                Loading…
+              </div>
+            }
+          >
+            <SessionShell>{children}</SessionShell>
+          </Suspense>
         </TooltipProvider>
       </body>
     </html>

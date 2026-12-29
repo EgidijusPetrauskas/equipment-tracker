@@ -18,7 +18,8 @@
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
     "admin:create": "tsx src/db/create-admin.ts",
-    "admin:ensure": "tsx src/db/ensure-admin.ts"
+    "admin:ensure": "tsx src/db/ensure-admin.ts",
+    "auth:totp": "tsx scripts/print-totp.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
@@ -33,6 +34,7 @@
     "mysql2": "^3.27.0",
     "next": "16.5.3",
     "next-themes": "^0.4.6",
+    "qrcode": "^1.5.4",
     "react": "19.3.1",
     "react-day-picker": "^10.0.3",
     "react-dom": "19.3.1",
@@ -45,6 +47,7 @@
     "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^24.19.5",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "drizzle-kit": "^0.31.11",

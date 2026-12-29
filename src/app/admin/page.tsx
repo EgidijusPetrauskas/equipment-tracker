@@ -1,6 +1,8 @@
 import { StubPage } from "@/components/stub-page";
+import { requireAdminPage } from "@/lib/session";
 
-export default function AdminPage() {
+export default async function AdminPage() {
+  await requireAdminPage();
   return (
     <StubPage
       title="Admin"

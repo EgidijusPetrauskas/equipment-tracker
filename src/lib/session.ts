@@ -2,21 +2,16 @@ import "server-only";
 
 import { eq } from "drizzle-orm";
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { session as sessionTable, user as userTable } from "@/db/schema";
 import { AuthError } from "@/lib/auth-errors";
 import { auth } from "@/lib/auth";
 import { hasPermission, type Permission } from "@/lib/permissions";
 import { isAppRole, type AppRole } from "@/lib/roles";
+import type { SessionUser } from "@/lib/session-user";
 
-export type SessionUser = {
-  id: string;
-  name: string;
-  email: string;
-  role: AppRole;
-  twoFactorEnabled: boolean;
-  mustChangePassword: boolean;
-};
+export type { SessionUser };
 
 async function readRequestHeaders(): Promise<Headers> {
   return new Headers(await headers());
@@ -145,4 +140,36 @@ export async function requirePermission(
     throw new AuthError("FORBIDDEN", "You do not have access to this action.");
   }
   return user;
+}
+
+export function redirectForAuthError(error: unknown): never {
+  if (error instanceof AuthError) {
+    if (error.code === "PASSWORD_CHANGE_REQUIRED") {
+      redirect("/change-password");
+    }
+    if (error.code === "TWO_FACTOR_SETUP_REQUIRED") {
+      redirect("/setup-2fa");
+    }
+    if (error.code === "FORBIDDEN") {
+      redirect("/");
+    }
+  }
+  redirect("/login");
+}
+
+/** Page helper: same checks as requireUser(), then redirects instead of throwing. */
+export async function requireAppPage(): Promise<SessionUser> {
+  try {
+    return await requireUser();
+  } catch (error) {
+    redirectForAuthError(error);
+  }
+}
+
+export async function requireAdminPage(): Promise<SessionUser> {
+  try {
+    return await requireRole("admin");
+  } catch (error) {
+    redirectForAuthError(error);
+  }
 }
