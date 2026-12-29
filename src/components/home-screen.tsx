@@ -6,15 +6,16 @@ import { PageHeading, RecordsEmpty } from "@/components/records/page-states";
 import { PlacementList } from "@/components/records/placement-list";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
-import { formatDateTime, movementTypeLabel, routeLabel } from "@/lib/format";
-import { chosenHomeSite, loadHomeSite } from "@/lib/home-filter";
+import { getI18n } from "@/i18n/server";
+import { fill } from "@/i18n/text";
+import { movementTypeLabel, routeLabel } from "@/lib/format";
+import { chosenHomeSite, loadHomeSite, sortHomePlaces } from "@/lib/home-filter";
 import { parsePage, recordsHref } from "@/lib/paging";
 import { hasPermission } from "@/lib/permissions";
 import { listPlacements, listRecentMovements, type PlacedRow } from "@/lib/placements";
 import { listPlaceOptions, type PlaceOption } from "@/lib/records";
 import { requireAppPage } from "@/lib/session";
 import { subjectHref, SUBJECTS, type Subject } from "@/lib/subjects";
-import { text } from "@/lib/text";
 import { cn } from "@/lib/utils";
 
 const RESULTS_PER_SUBJECT = 20;
@@ -84,7 +85,8 @@ export async function HomeScreen({
   const user = await requireAppPage();
   await connection();
 
-  const words = text.home;
+  const { locale, t, dateTime } = await getI18n();
+  const words = t.home;
   const search = query.trim();
   let places: PlaceOption[];
   let site: string | null;
@@ -92,7 +94,7 @@ export async function HomeScreen({
   let atSite: Awaited<ReturnType<typeof loadHomeSite>> | null;
   let recent: Awaited<ReturnType<typeof listRecentMovements>>;
   try {
-    places = await listPlaceOptions();
+    places = sortHomePlaces(await listPlaceOptions(), locale);
     site = chosenHomeSite(requestedSite, places);
     [results, atSite, recent] = await Promise.all([
       !site && search ? searchSubjects(search) : Promise.resolve(null),
@@ -142,7 +144,7 @@ export async function HomeScreen({
       {atSite && site ? (
         <>
           <SiteGroup
-            title={words.siteEquipment(siteName)}
+            title={fill(words.siteEquipment, { site: siteName })}
             emptyTitle={words.noSiteEquipmentTitle}
             emptyText={words.noSiteEquipmentText}
             subject="equipment"
@@ -157,7 +159,7 @@ export async function HomeScreen({
             }
           />
           <SiteGroup
-            title={words.siteEmployees(siteName)}
+            title={fill(words.siteEmployees, { site: siteName })}
             emptyTitle={words.noSiteEmployeesTitle}
             emptyText={words.noSiteEmployeesText}
             subject="employee"
@@ -179,11 +181,11 @@ export async function HomeScreen({
       ) : null}
       {results?.map(({ subject, rows, more }) => (
         <section key={subject} className="flex flex-col gap-3">
-          <h2 className="font-heading text-lg font-medium">{text.subjects[subject].title}</h2>
+          <h2 className="font-heading text-lg font-medium">{t.subjects[subject].title}</h2>
           <PlacementList subject={subject} rows={rows} />
           {more ? (
             <p className="text-sm text-muted-foreground">
-              {words.moreResults(RESULTS_PER_SUBJECT)}
+              {fill(words.moreResults, { shown: RESULTS_PER_SUBJECT })}
             </p>
           ) : null}
         </section>
@@ -205,14 +207,14 @@ export async function HomeScreen({
                     {movement.subjectName}
                   </span>
                   <span className="break-words">
-                    {movementTypeLabel(movement.subject, movement.type)}:{" "}
-                    {routeLabel(movement)}
+                    {movementTypeLabel(t, movement.subject, movement.type)}:{" "}
+                    {routeLabel(t, movement)}
                     {movement.employeeName
-                      ? ` · ${text.records.hasIt(movement.employeeName)}`
+                      ? ` · ${fill(t.records.hasIt, { name: movement.employeeName })}`
                       : ""}
                   </span>
                   <span className="text-muted-foreground">
-                    {formatDateTime(movement.effectiveAt)}
+                    {dateTime(movement.effectiveAt)}
                   </span>
                 </Link>
               </li>

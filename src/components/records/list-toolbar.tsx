@@ -2,12 +2,12 @@ import Link from "next/link";
 import { NativeSelect } from "@/components/native-select";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { getI18n } from "@/i18n/server";
 import { recordsHref } from "@/lib/paging";
 import type { PlaceOption } from "@/lib/records";
-import { text } from "@/lib/text";
 import { cn } from "@/lib/utils";
 
-export function ListToolbar({
+export async function ListToolbar({
   basePath,
   search,
   searchPlaceholder,
@@ -26,9 +26,10 @@ export function ListToolbar({
   /** Shows the add button when given. */
   addLabel?: string;
 }) {
+  const { t } = await getI18n();
   const tabs = [
-    { label: text.common.active, current: !archived, view: undefined },
-    { label: text.common.archived, current: archived, view: "archived" },
+    { label: t.common.active, current: !archived, view: undefined },
+    { label: t.common.archived, current: archived, view: "archived" },
   ];
   return (
     <div className="flex flex-col gap-3">
@@ -61,7 +62,7 @@ export function ListToolbar({
           name="q"
           defaultValue={search}
           placeholder={searchPlaceholder}
-          aria-label={text.common.search}
+          aria-label={t.common.search}
           className="h-11"
         />
         {places ? (
@@ -69,20 +70,20 @@ export function ListToolbar({
             name="site"
             key={site}
             defaultValue={site ?? ""}
-            aria-label={text.records.filterBySite}
+            aria-label={t.records.filterBySite}
             className="sm:max-w-60"
           >
-            <option value="">{text.records.allSites}</option>
+            <option value="">{t.records.allSites}</option>
             {places.map((place) => (
               <option key={place.id} value={place.id}>
                 {place.name}
               </option>
             ))}
-            <option value="none">{text.records.noSiteOption}</option>
+            <option value="none">{t.records.noSiteOption}</option>
           </NativeSelect>
         ) : null}
         <Button type="submit" className="h-11 px-4">
-          {text.common.search}
+          {t.common.search}
         </Button>
       </form>
     </div>

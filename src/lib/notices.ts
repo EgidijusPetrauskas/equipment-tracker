@@ -1,4 +1,6 @@
-import { text } from "@/lib/text";
+import type { I18n } from "@/i18n";
+import type { Dictionary } from "@/i18n/dictionaries";
+import { fill } from "@/i18n/text";
 
 export type NoticePlace = { id: string; name: string } | null;
 
@@ -16,24 +18,31 @@ export type EquipmentKeptNotice = {
 
 /** Shown before an employee is moved, because their equipment does not move with them. */
 export function equipmentKeptNotice(
+  { t, plural }: I18n,
   employeeName: string,
   held: HeldItem[],
 ): EquipmentKeptNotice | null {
   if (held.length === 0) return null;
   return {
-    title: text.notices.keepsEquipmentTitle(employeeName, held.length),
-    text: text.notices.keepsEquipmentText,
-    items: held.map((item) =>
-      text.notices.itemAt(`${item.inventoryNumber} ${item.name}`, item.place?.name ?? null),
-    ),
+    title: plural(t.notices.keepsEquipmentTitle, held.length, { name: employeeName }),
+    text: t.notices.keepsEquipmentText,
+    items: held.map(({ inventoryNumber, name, place }) => {
+      const item = `${inventoryNumber} ${name}`;
+      return place ? fill(t.notices.itemAt, { item, place: place.name }) : item;
+    }),
   };
 }
 
 /** Shown when equipment goes to an employee who is set to another site. This is allowed. */
 export function otherSiteNotice(
+  t: Dictionary,
   employee: { name: string; place: NoticePlace } | null | undefined,
   destination: NoticePlace | undefined,
 ): string | null {
   if (!employee?.place || !destination || employee.place.id === destination.id) return null;
-  return text.notices.otherSite(employee.name, employee.place.name, destination.name);
+  return fill(t.notices.otherSite, {
+    name: employee.name,
+    theirSite: employee.place.name,
+    itemSite: destination.name,
+  });
 }

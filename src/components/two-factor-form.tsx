@@ -6,10 +6,13 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { useI18n } from "@/i18n/client";
+import { authErrorText } from "@/i18n/errors";
 import { authClient } from "@/lib/auth-client";
 
 export function TwoFactorForm() {
   const router = useRouter();
+  const { t } = useI18n();
   const [code, setCode] = useState("");
   const [backupCode, setBackupCode] = useState("");
   const [useBackup, setUseBackup] = useState(false);
@@ -25,7 +28,7 @@ export function TwoFactorForm() {
       : await authClient.twoFactor.verifyTotp({ code });
     setPending(false);
     if (result.error) {
-      setError(result.error.message || "That code was not accepted.");
+      setError(authErrorText(t, result.error, t.auth.twoFactor.failed));
       return;
     }
     router.push("/");
@@ -42,7 +45,7 @@ export function TwoFactorForm() {
       <FieldGroup>
         {useBackup ? (
           <Field>
-            <FieldLabel htmlFor="backup">Backup code</FieldLabel>
+            <FieldLabel htmlFor="backup">{t.auth.twoFactor.backupCode}</FieldLabel>
             <Input
               id="backup"
               value={backupCode}
@@ -53,7 +56,7 @@ export function TwoFactorForm() {
           </Field>
         ) : (
           <Field>
-            <FieldLabel htmlFor="totp">Authenticator code</FieldLabel>
+            <FieldLabel htmlFor="totp">{t.auth.twoFactor.code}</FieldLabel>
             <Input
               id="totp"
               inputMode="numeric"
@@ -66,14 +69,14 @@ export function TwoFactorForm() {
         )}
       </FieldGroup>
       <Button type="submit" className="h-10 w-full" disabled={pending}>
-        {pending ? "Checking…" : "Continue"}
+        {pending ? t.common.checking : t.common.continue}
       </Button>
       <Button
         type="button"
         variant="ghost"
         onClick={() => setUseBackup((value) => !value)}
       >
-        {useBackup ? "Use an authenticator code" : "Use a backup code"}
+        {useBackup ? t.auth.twoFactor.useCode : t.auth.twoFactor.useBackup}
       </Button>
     </form>
   );

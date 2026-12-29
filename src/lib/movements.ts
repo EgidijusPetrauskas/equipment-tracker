@@ -10,7 +10,7 @@ import {
   type Transaction,
 } from "@/db/lock";
 import { employees, items, locations, movements, user } from "@/db/schema";
-import { formatDateTime } from "@/lib/format";
+import { LocalizedError, type ErrorParams, type ErrorReason } from "@/i18n/errors";
 import {
   compareLedgerEvents,
   holderBefore,
@@ -25,7 +25,6 @@ import {
   type RecordedType,
   type Subject,
 } from "@/lib/subjects";
-import { text } from "@/lib/text";
 
 /**
  * Server-only movement writes for equipment and employees.
@@ -58,11 +57,11 @@ export type MovementErrorCode =
   | "repair_state"
   | "conflict";
 
-export class MovementError extends Error {
+export class MovementError extends LocalizedError {
   readonly code: MovementErrorCode;
 
-  constructor(code: MovementErrorCode, message: string) {
-    super(message);
+  constructor(code: MovementErrorCode, reason: ErrorReason, params?: ErrorParams) {
+    super(reason, params);
     this.name = "MovementError";
     this.code = code;
   }
@@ -107,11 +106,15 @@ export type MovementWriteOptions = {
 };
 
 const NOTE_MAX = 2000;
-const errors = text.movementErrors;
 
-function requireId(value: string | null | undefined, message: string): string {
+const NOT_FOUND = {
+  equipment: "equipmentNotFound",
+  employee: "employeeNotFound",
+} as const satisfies Record<Subject, ErrorReason>;
+
+function requireId(value: string | null | undefined, missing: ErrorReason): string {
   if (typeof value !== "string" || value.trim() === "") {
-    throw new MovementError("invalid_input", message);
+    throw new MovementError("invalid_input", missing);
   }
   return value.trim();
 }
@@ -119,12 +122,12 @@ function requireId(value: string | null | undefined, message: string): string {
 function normalizeNote(note: string | null | undefined): string | null {
   if (note == null) return null;
   if (typeof note !== "string") {
-    throw new MovementError("invalid_input", errors.noteNotText);
+    throw new MovementError("invalid_input", "fieldNotText", { field: "note" });
   }
   const trimmed = note.trim();
   if (trimmed === "") return null;
   if (trimmed.length > NOTE_MAX) {
-    throw new MovementError("invalid_input", errors.noteTooLong(NOTE_MAX));
+    throw new MovementError("invalid_input", "fieldTooLong", { field: "note", max: NOTE_MAX });
   }
   return trimmed;
 }
@@ -132,29 +135,29 @@ function normalizeNote(note: string | null | undefined): string | null {
 function normalizeEffectiveAt(value: Date | undefined, now: Date): Date {
   const effectiveAt = value ?? now;
   if (!(effectiveAt instanceof Date) || Number.isNaN(effectiveAt.getTime())) {
-    throw new MovementError("invalid_input", errors.badDate);
+    throw new MovementError("invalid_input", "dateTimeInvalid");
   }
   if (effectiveAt.getTime() > now.getTime()) {
-    throw new MovementError("future_date", errors.futureDate);
+    throw new MovementError("future_date", "futureDate");
   }
   return effectiveAt;
 }
 
 async function requireActor(actorUserId: string): Promise<string> {
-  const id = requireId(actorUserId, errors.actorMissing);
+  const id = requireId(actorUserId, "actorNotFound");
   const [actor] = await db
     .select({ id: user.id })
     .from(user)
     .where(eq(user.id, id))
     .limit(1);
-  if (!actor) throw new MovementError("not_found", errors.actorMissing);
+  if (!actor) throw new MovementError("not_found", "actorNotFound");
   return id;
 }
 
-function requireActive(row: LockedRow | null | undefined, missing: string): LockedRow {
+function requireActive(row: LockedRow | null | undefined, missing: ErrorReason): LockedRow {
   if (!row) throw new MovementError("not_found", missing);
   if (row.archived) {
-    throw new MovementError("archived", errors.archived(row.name));
+    throw new MovementError("archived", "recordArchived", { name: row.name });
   }
   return row;
 }
@@ -203,17 +206,15 @@ async function assertRepairsHold(
   const { failure } = replayRepairs([...events, { ...record }]);
   if (!failure) return;
   if (failure.event.id !== record.id) {
-    throw new MovementError(
-      "repair_state",
-      errors.laterRepair(subjectName, formatDateTime(failure.event.effectiveAt)),
-    );
+    throw new MovementError("repair_state", "laterRepair", {
+      name: subjectName,
+      when: failure.event.effectiveAt,
+    });
   }
-  const when = formatDateTime(record.effectiveAt);
   throw new MovementError(
     "repair_state",
-    failure.wasInRepair
-      ? errors.alreadyInRepair(subjectName, when)
-      : errors.notInRepair(subjectName, when),
+    failure.wasInRepair ? "alreadyInRepair" : "notInRepair",
+    { name: subjectName, when: record.effectiveAt },
   );
 }
 
@@ -227,10 +228,10 @@ async function assertLedgerHolds(
   if (!failure) return;
 
   if (failure.event.id !== record.id) {
-    throw new MovementError(
-      "wrong_place",
-      errors.laterMovement(subjectName, formatDateTime(failure.event.effectiveAt)),
-    );
+    throw new MovementError("wrong_place", "laterMovement", {
+      name: subjectName,
+      when: failure.event.effectiveAt,
+    });
   }
   const locationName = async (id: string | null) => {
     if (!id) return null;
@@ -243,13 +244,15 @@ async function assertLedgerHolds(
   };
   const actual = await locationName(failure.actualLocationId);
   const claimed = await locationName(record.fromLocationId);
-  const when = formatDateTime(record.effectiveAt);
-  throw new MovementError(
-    "wrong_place",
-    claimed
-      ? errors.notThere(subjectName, claimed, when, actual)
-      : errors.alreadyPlaced(subjectName, actual, when),
-  );
+  const facts = { name: subjectName, when: record.effectiveAt };
+  if (claimed) {
+    throw actual
+      ? new MovementError("wrong_place", "notThere", { ...facts, claimed, actual })
+      : new MovementError("wrong_place", "notThereUnknown", { ...facts, claimed });
+  }
+  throw actual
+    ? new MovementError("wrong_place", "alreadyPlaced", { ...facts, actual })
+    : new MovementError("wrong_place", "alreadyPlacedUnknown", facts);
 }
 
 function rethrowSaveError(error: unknown): never {
@@ -259,14 +262,14 @@ function rethrowSaveError(error: unknown): never {
   }
   const message = messages.join("\n");
   if (message.includes("movements_one_correction_uidx")) {
-    throw new MovementError("already_corrected", errors.alreadyCorrected);
+    throw new MovementError("already_corrected", "alreadyCorrected");
   }
   if (
     message.includes("Lock wait timeout") ||
     message.includes("Deadlock found") ||
     message.includes("Record has changed since last read")
   ) {
-    throw new MovementError("conflict", errors.conflict);
+    throw new MovementError("conflict", "movementBusy");
   }
   throw error;
 }
@@ -291,7 +294,7 @@ async function saveMovement(
     await lockSubjectForUpdate(tx, input.subject, input.subjectId);
     const subject = requireActive(
       await loadSubject(tx, input.subject, input.subjectId),
-      errors.subjectMissing[input.subject],
+      NOT_FOUND[input.subject],
     );
     const events = await loadEvents(tx, input.subject, input.subjectId);
     const id = crypto.randomUUID();
@@ -303,7 +306,7 @@ async function saveMovement(
       const earlier = events.filter((event) => compareLedgerEvents(event, pending) < 0);
       const before = replayLedger(earlier).state;
       if (!before.locationId) {
-        throw new MovementError("wrong_place", errors.repairNeedsPlace(subject.name));
+        throw new MovementError("wrong_place", "repairNeedsPlace", { name: subject.name });
       }
       fromLocationId = before.locationId;
       toLocationId = before.locationId;
@@ -318,22 +321,22 @@ async function saveMovement(
         .where(eq(movements.correctsMovementId, input.correctsMovementId))
         .limit(1);
       if (existing) {
-        throw new MovementError("already_corrected", errors.alreadyCorrected);
+        throw new MovementError("already_corrected", "alreadyCorrected");
       }
       employeeId = holderBefore(events, input.correctsMovementId);
     }
 
     if (employeeId) {
-      requireActive(await shareEmployee(tx, employeeId), errors.subjectMissing.employee);
+      requireActive(await shareEmployee(tx, employeeId), NOT_FOUND.employee);
     }
     if (toLocationId) {
       const destination = requireActive(
         await shareLocation(tx, toLocationId),
-        errors.locationMissing,
+        "siteNotFound",
       );
       if (destination.kind === "warehouse" && employeeId) {
         if (!input.correctsMovementId) {
-          throw new MovementError("warehouse_holder", errors.warehouseHolder);
+          throw new MovementError("warehouse_holder", "warehouseHolder");
         }
         employeeId = null;
       }
@@ -372,27 +375,30 @@ async function readMovement(
   input: MovementInput,
 ): Promise<SaveInput> {
   if (!RECORDED_TYPES[input.subject].includes(input.type)) {
-    throw new MovementError("invalid_input", errors.badType);
+    throw new MovementError("invalid_input", "movementTypeInvalid");
   }
-  const subjectId = requireId(input.subjectId, errors.subjectRequired[input.subject]);
+  const subjectId = requireId(
+    input.subjectId,
+    input.subject === "equipment" ? "equipmentRequired" : "employeeRequired",
+  );
   const employeeId = input.employeeId?.trim() || null;
   if (employeeId && input.subject === "employee") {
-    throw new MovementError("invalid_input", errors.employeeHasNoHolder);
+    throw new MovementError("invalid_input", "employeeHasNoHolder");
   }
 
   const fromLocationId =
     input.type === "receive"
       ? null
-      : requireId(input.fromLocationId, errors.sourceRequired);
+      : requireId(input.fromLocationId, "sourceRequired");
   const repair = isRepairType(input.type);
   const toLocationId =
     input.type === "use"
       ? null
       : repair
         ? fromLocationId
-        : requireId(input.toLocationId, errors.destinationRequired);
+        : requireId(input.toLocationId, "destinationRequired");
   if (!repair && fromLocationId && fromLocationId === toLocationId) {
-    throw new MovementError("same_location", errors.sameLocation);
+    throw new MovementError("same_location", "sameLocation");
   }
   if (input.type === "return") {
     const rows = await db
@@ -403,7 +409,7 @@ async function readMovement(
       kinds.get(fromLocationId!) !== "site" ||
       kinds.get(toLocationId!) !== "warehouse"
     ) {
-      throw new MovementError("invalid_return", errors.invalidReturn);
+      throw new MovementError("invalid_return", "invalidReturn");
     }
   }
 
@@ -449,13 +455,13 @@ export async function correct(
   options?: MovementWriteOptions,
 ): Promise<MovementRecord> {
   const actor = await requireActor(actorUserId);
-  const movementId = requireId(input.movementId, errors.movementMissing);
+  const movementId = requireId(input.movementId, "movementNotFound");
   const [original] = await db
     .select()
     .from(movements)
     .where(eq(movements.id, movementId))
     .limit(1);
-  if (!original) throw new MovementError("not_found", errors.movementMissing);
+  if (!original) throw new MovementError("not_found", "movementNotFound");
 
   const note = normalizeNote(input.note);
   return db.transaction((tx) =>

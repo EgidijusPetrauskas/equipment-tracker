@@ -7,10 +7,13 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { useI18n } from "@/i18n/client";
+import { authErrorText } from "@/i18n/errors";
 import { authClient } from "@/lib/auth-client";
 
 export function SetupTwoFactorForm({ required }: { required: boolean }) {
   const router = useRouter();
+  const { t } = useI18n();
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [qr, setQr] = useState<string | null>(null);
@@ -26,7 +29,7 @@ export function SetupTwoFactorForm({ required }: { required: boolean }) {
     const result = await authClient.twoFactor.enable({ password });
     setPending(false);
     if (result.error || !result.data || result.data.method !== "totp") {
-      setError(result.error?.message || "Could not start authenticator setup.");
+      setError(authErrorText(t, result.error, t.auth.setup.failed));
       return;
     }
     const totpURI = result.data.totpURI;
@@ -47,7 +50,7 @@ export function SetupTwoFactorForm({ required }: { required: boolean }) {
     const result = await authClient.twoFactor.verifyTotp({ code });
     setPending(false);
     if (result.error) {
-      setError(result.error.message || "That code was not accepted.");
+      setError(authErrorText(t, result.error, t.auth.twoFactor.failed));
       return;
     }
     router.push(required ? "/" : "/account");
@@ -64,7 +67,7 @@ export function SetupTwoFactorForm({ required }: { required: boolean }) {
         ) : null}
         <FieldGroup>
           <Field>
-            <FieldLabel htmlFor="setup-password">Current password</FieldLabel>
+            <FieldLabel htmlFor="setup-password">{t.auth.setup.currentPassword}</FieldLabel>
             <Input
               id="setup-password"
               type="password"
@@ -76,7 +79,7 @@ export function SetupTwoFactorForm({ required }: { required: boolean }) {
           </Field>
         </FieldGroup>
         <Button type="submit" className="h-10 w-full" disabled={pending}>
-          {pending ? "Preparing…" : "Show QR code"}
+          {pending ? t.auth.setup.preparing : t.auth.setup.showCode}
         </Button>
       </form>
     );
@@ -90,11 +93,10 @@ export function SetupTwoFactorForm({ required }: { required: boolean }) {
         </Alert>
       ) : null}
       <p className="text-sm text-muted-foreground">
-        Scan this QR code with an authenticator app, then enter the 6-digit code.
-        Save the backup codes somewhere safe. They are shown only once.
+        {t.auth.setup.instructions}
       </p>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={qr} alt="Authenticator QR code" className="mx-auto rounded-lg border bg-white p-2" />
+      <img src={qr} alt={t.auth.setup.qrAlt} className="mx-auto rounded-lg border bg-white p-2" />
       {secret ? (
         <p className="break-all text-center font-mono text-xs text-muted-foreground">
           {secret}
@@ -107,7 +109,7 @@ export function SetupTwoFactorForm({ required }: { required: boolean }) {
       </ul>
       <FieldGroup>
         <Field>
-          <FieldLabel htmlFor="setup-code">Authenticator code</FieldLabel>
+          <FieldLabel htmlFor="setup-code">{t.auth.twoFactor.code}</FieldLabel>
           <Input
             id="setup-code"
             inputMode="numeric"
@@ -119,7 +121,7 @@ export function SetupTwoFactorForm({ required }: { required: boolean }) {
         </Field>
       </FieldGroup>
       <Button type="submit" className="h-10 w-full" disabled={pending}>
-        {pending ? "Checking…" : "Turn on authenticator"}
+        {pending ? t.common.checking : t.auth.setup.submit}
       </Button>
     </form>
   );

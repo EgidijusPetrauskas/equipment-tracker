@@ -34,6 +34,7 @@ async function loadUserFromSession(
       banned: userTable.banned,
       twoFactorEnabled: userTable.twoFactorEnabled,
       mustChangePassword: userTable.mustChangePassword,
+      language: userTable.language,
     })
     .from(userTable)
     .where(eq(userTable.id, current.user.id))
@@ -62,6 +63,7 @@ async function loadUserFromSession(
     role: row.role,
     twoFactorEnabled: Boolean(row.twoFactorEnabled),
     mustChangePassword: Boolean(row.mustChangePassword),
+    language: row.language,
   };
 }
 
@@ -69,13 +71,13 @@ function assertReadyForApp(user: SessionUser): void {
   if (user.mustChangePassword) {
     throw new AuthError(
       "PASSWORD_CHANGE_REQUIRED",
-      "Change the temporary password before using the app.",
+      "passwordChangeRequired",
     );
   }
   if (user.role === "admin" && !user.twoFactorEnabled) {
     throw new AuthError(
       "TWO_FACTOR_SETUP_REQUIRED",
-      "Admins must set up an authenticator app before using the app.",
+      "adminAuthenticatorRequired",
     );
   }
 }
@@ -104,7 +106,7 @@ export async function getCurrentUserFromHeaders(
 export async function requireUser(): Promise<SessionUser> {
   const user = await getCurrentUser();
   if (!user) {
-    throw new AuthError("UNAUTHENTICATED", "Sign in to continue.");
+    throw new AuthError("UNAUTHENTICATED", "signInRequired");
   }
   assertReadyForApp(user);
   return user;
@@ -115,7 +117,7 @@ export async function requireUserFromHeaders(
 ): Promise<SessionUser> {
   const user = await getCurrentUserFromHeaders(requestHeaders);
   if (!user) {
-    throw new AuthError("UNAUTHENTICATED", "Sign in to continue.");
+    throw new AuthError("UNAUTHENTICATED", "signInRequired");
   }
   assertReadyForApp(user);
   return user;
@@ -127,7 +129,7 @@ export async function requireUserFromHeaders(
 export async function requireRole(...roles: AppRole[]): Promise<SessionUser> {
   const user = await requireUser();
   if (!roles.includes(user.role)) {
-    throw new AuthError("FORBIDDEN", "You do not have access to this action.");
+    throw new AuthError("FORBIDDEN", "noAccess");
   }
   return user;
 }
@@ -137,7 +139,7 @@ export async function requirePermission(
 ): Promise<SessionUser> {
   const user = await requireUser();
   if (!hasPermission(user.role, permission)) {
-    throw new AuthError("FORBIDDEN", "You do not have access to this action.");
+    throw new AuthError("FORBIDDEN", "noAccess");
   }
   return user;
 }

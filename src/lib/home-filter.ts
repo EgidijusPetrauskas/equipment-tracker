@@ -1,9 +1,23 @@
 import "server-only";
 
+import type { Locale } from "@/i18n/locale";
 import { pagePlacements } from "@/lib/placements";
 import type { PlaceOption } from "@/lib/records";
 
 const SITE_ID = /^[A-Za-z0-9_-]{1,36}$/;
+
+/** Warehouse first, then sites in the reader's alphabetical order. */
+export function sortHomePlaces(places: PlaceOption[], locale: Locale): PlaceOption[] {
+  const collator = new Intl.Collator(locale === "lt" ? "lt" : "en", {
+    sensitivity: "base",
+    numeric: true,
+  });
+  const warehouse = places.filter((place) => place.kind === "warehouse");
+  const sites = places
+    .filter((place) => place.kind !== "warehouse")
+    .sort((left, right) => collator.compare(left.name, right.name));
+  return [...warehouse, ...sites];
+}
 
 /** A site id from the home URL, only when that place is still active. */
 export function chosenHomeSite(value: string, places: PlaceOption[]): string | null {

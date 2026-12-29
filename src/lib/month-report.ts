@@ -1,7 +1,8 @@
 import { replayLedger } from "@/lib/ledger";
 import { replayRepairs, type RepairEvent } from "@/lib/repairs";
 import { getAppTimezone } from "@/lib/env";
-import { text } from "@/lib/text";
+import type { Dictionary } from "@/i18n/dictionaries";
+import { fill } from "@/i18n/text";
 import { endOfDayInAppTimezone } from "@/lib/timezone";
 
 const MONTH = /^(\d{4})-(\d{2})$/;
@@ -56,7 +57,7 @@ export function thisMonth(now = new Date(), timeZone = getAppTimezone()): string
 }
 
 export function daysOfMonth(month: string): string[] {
-  if (!isMonth(month)) throw new Error("Choose a valid month.");
+  if (!isMonth(month)) throw new Error(`Not a month: ${month}`);
   const [year, monthNumber] = month.split("-").map(Number);
   const count = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
   return Array.from({ length: count }, (_, index) => {
@@ -65,9 +66,9 @@ export function daysOfMonth(month: string): string[] {
   });
 }
 
-export function formatMonth(month: string): string {
+export function formatMonth(month: string, locale = "en-GB"): string {
   const [year, monthNumber] = month.split("-").map(Number);
-  return new Intl.DateTimeFormat("en-GB", {
+  return new Intl.DateTimeFormat(locale, {
     month: "long",
     year: "numeric",
     timeZone: "UTC",
@@ -178,7 +179,7 @@ export function buildMonthReport(input: {
   };
 }
 
-export function cellLabel(cell: MonthCell | null): string {
+export function cellLabel(t: Dictionary, cell: MonthCell | null): string {
   if (!cell) return "";
-  return text.reports.cell(cell.site, cell.inRepair);
+  return cell.inRepair ? fill(t.reports.cell, { site: cell.site }) : cell.site;
 }

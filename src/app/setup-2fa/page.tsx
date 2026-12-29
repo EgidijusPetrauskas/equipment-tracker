@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { AuthCard } from "@/components/auth-card";
 import { SetupTwoFactorForm } from "@/components/setup-two-factor-form";
+import { getI18n } from "@/i18n/server";
 import { getCurrentUser } from "@/lib/session";
 
 export default async function SetupTwoFactorPage() {
@@ -15,14 +16,11 @@ export default async function SetupTwoFactorPage() {
     redirect("/account");
   }
   const required = user.role === "admin";
+  const { t } = await getI18n();
   return (
     <AuthCard
-      title="Set up authenticator"
-      description={
-        required
-          ? "Admins must use an authenticator app before they can open the rest of the app."
-          : "Add an authenticator app for a second sign-in step."
-      }
+      title={t.auth.setup.title}
+      description={required ? t.auth.setup.required : t.auth.setup.optional}
     >
       <SetupTwoFactorForm required={required} />
     </AuthCard>

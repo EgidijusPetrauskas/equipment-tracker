@@ -1,3 +1,5 @@
+import { LocalizedError, type ErrorParams, type ErrorReason } from "@/i18n/errors";
+
 export const AUTH_ERROR_CODES = [
   "UNAUTHENTICATED",
   "DISABLED",
@@ -8,11 +10,11 @@ export const AUTH_ERROR_CODES = [
 
 export type AuthErrorCode = (typeof AUTH_ERROR_CODES)[number];
 
-export class AuthError extends Error {
+export class AuthError extends LocalizedError {
   readonly code: AuthErrorCode;
 
-  constructor(code: AuthErrorCode, message: string) {
-    super(message);
+  constructor(code: AuthErrorCode, reason: ErrorReason, params?: ErrorParams) {
+    super(reason, params);
     this.name = "AuthError";
     this.code = code;
   }

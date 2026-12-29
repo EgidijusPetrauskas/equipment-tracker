@@ -8,14 +8,16 @@ import { RecordsLoading } from "@/components/records/page-states";
 import { PlacementList } from "@/components/records/placement-list";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import { formatDate, formatDateTime, formatEuro } from "@/lib/format";
+import type { I18n } from "@/i18n";
+import type { Dictionary } from "@/i18n/dictionaries";
+import { getI18n } from "@/i18n/server";
+import { fill } from "@/i18n/text";
 import { parsePage, recordsHref, type SearchParams } from "@/lib/paging";
 import type { PlacedRow } from "@/lib/placements";
 import { getSubjectDetail } from "@/lib/records";
 import { loadRecordsViewer } from "@/lib/records-view";
 import { archiveSubjectAction, restoreSubjectAction } from "@/lib/subject-actions";
 import { subjectHref, type RecordedType, type Subject } from "@/lib/subjects";
-import { text } from "@/lib/text";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -23,8 +25,6 @@ type Props = {
   params: Promise<{ id: string }>;
   searchParams: Promise<SearchParams>;
 };
-
-const labels = text.records;
 
 function MoveLink({
   row,
@@ -50,11 +50,11 @@ function MoveLink({
   );
 }
 
-function MoveLinks({ row }: { row: PlacedRow }) {
+function MoveLinks({ t, row }: { t: Dictionary; row: PlacedRow }) {
+  const labels = t.records;
   if (row.status !== "placed") {
     return <MoveLink row={row} type="receive" label={labels.setSite} primary />;
   }
-  const words = text.subjects.equipment;
   return (
     <>
       <MoveLink row={row} type="move" label={labels.move} primary />
@@ -63,17 +63,17 @@ function MoveLinks({ row }: { row: PlacedRow }) {
       ) : null}
       {row.subject === "equipment" ? (
         row.inRepair ? (
-          <MoveLink row={row} type="repair_done" label={words.backFromRepair} />
+          <MoveLink row={row} type="repair_done" label={t.subjects.equipment.backFromRepair} />
         ) : (
-          <MoveLink row={row} type="repair" label={words.sendToRepair} />
+          <MoveLink row={row} type="repair" label={t.subjects.equipment.sendToRepair} />
         )
       ) : null}
     </>
   );
 }
 
-function WhereNow({ row }: { row: PlacedRow }) {
-  const words = text.subjects[row.subject];
+function WhereNow({ i18n: { t, dateTime }, row }: { i18n: I18n; row: PlacedRow }) {
+  const words = t.subjects[row.subject];
   if (row.status !== "placed") {
     return (
       <p className="text-sm text-muted-foreground">
@@ -91,7 +91,7 @@ function WhereNow({ row }: { row: PlacedRow }) {
       </Link>
       {row.holderId ? (
         <p>
-          <span className="text-muted-foreground">{labels.employee}: </span>
+          <span className="text-muted-foreground">{t.records.employee}: </span>
           <Link
             href={subjectHref("employee", row.holderId)}
             className="underline-offset-4 hover:underline"
@@ -101,10 +101,12 @@ function WhereNow({ row }: { row: PlacedRow }) {
         </p>
       ) : null}
       <p className="text-muted-foreground">
-        {labels.since} {formatDateTime(row.lastMovedAt)}
+        {fill(t.records.since, { when: dateTime(row.lastMovedAt) })}
       </p>
       {row.inRepair ? (
-        <p className="font-medium">{labels.inRepairSince(formatDateTime(row.repairSince))}</p>
+        <p className="font-medium">
+          {fill(t.records.inRepairSince, { when: dateTime(row.repairSince) })}
+        </p>
       ) : null}
     </div>
   );
@@ -131,7 +133,10 @@ async function SubjectDetail({ subject, params, searchParams }: Props) {
   if (!detail) notFound();
 
   const { row, history, holdings, pastHoldings } = detail;
-  const words = text.subjects[subject];
+  const i18n = await getI18n();
+  const { t } = i18n;
+  const labels = t.records;
+  const words = t.subjects[subject];
   const canWrite = viewer.canWrite[subject];
   const basePath = subjectHref(subject, id);
   const hrefWith = (key: string) => (page: number) =>
@@ -145,8 +150,8 @@ async function SubjectDetail({ subject, params, searchParams }: Props) {
     subject === "equipment"
       ? [
           row.inventoryNumber,
-          row.serialNumber ? labels.serial(row.serialNumber) : null,
-          row.purchaseValue ? formatEuro(row.purchaseValue) : null,
+          row.serialNumber ? fill(labels.serial, { value: row.serialNumber }) : null,
+          row.purchaseValue ? i18n.euro(row.purchaseValue) : null,
         ]
       : [row.phone];
 
@@ -155,9 +160,9 @@ async function SubjectDetail({ subject, params, searchParams }: Props) {
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-heading text-2xl font-semibold tracking-tight">{row.name}</h1>
-          {row.archived ? <Badge variant="outline">{text.common.archived}</Badge> : null}
+          {row.archived ? <Badge variant="outline">{t.common.archivedBadge}</Badge> : null}
           {row.status === "ended" ? (
-            <Badge variant="secondary">{text.status[subject].ended}</Badge>
+            <Badge variant="secondary">{t.status[subject].ended}</Badge>
           ) : null}
           {row.inRepair ? <Badge variant="secondary">{labels.inRepair}</Badge> : null}
         </div>
@@ -165,17 +170,17 @@ async function SubjectDetail({ subject, params, searchParams }: Props) {
       </div>
 
       <div className="flex flex-wrap gap-2 empty:hidden">
-        {viewer.canRecordMovements && !row.archived ? <MoveLinks row={row} /> : null}
+        {viewer.canRecordMovements && !row.archived ? <MoveLinks t={t} row={row} /> : null}
         {canWrite && !row.archived ? (
           <>
             <Link
               href={`${basePath}/edit`}
               className={cn(buttonVariants({ variant: "outline" }), "h-11 px-4")}
             >
-              {text.common.edit}
+              {t.common.edit}
             </Link>
             <ConfirmAction
-              label={text.common.archive}
+              label={t.common.archive}
               title={words.archiveTitle}
               description={words.archiveText}
               action={archiveSubjectAction.bind(null, subject, id)}
@@ -184,7 +189,7 @@ async function SubjectDetail({ subject, params, searchParams }: Props) {
         ) : null}
         {canWrite && row.archived ? (
           <ConfirmAction
-            label={text.common.restore}
+            label={t.common.restore}
             title={words.restoreTitle}
             description={words.restoreText}
             action={restoreSubjectAction.bind(null, subject, id)}
@@ -192,8 +197,8 @@ async function SubjectDetail({ subject, params, searchParams }: Props) {
         ) : null}
       </div>
 
-      <Section title={subject === "equipment" ? labels.whereNow : labels.whereNowEmployee}>
-        <WhereNow row={row} />
+      <Section title={labels.whereNow[subject]}>
+        <WhereNow i18n={i18n} row={row} />
       </Section>
 
       {holdings ? (
@@ -223,7 +228,10 @@ async function SubjectDetail({ subject, params, searchParams }: Props) {
                       {held.inventoryNumber} {held.name}
                     </span>
                     <span className="text-muted-foreground">
-                      {labels.period(formatDate(held.from), formatDate(held.until))}
+                      {fill(labels.period, {
+                        from: i18n.date(held.from),
+                        until: i18n.date(held.until),
+                      })}
                     </span>
                   </Link>
                 </li>

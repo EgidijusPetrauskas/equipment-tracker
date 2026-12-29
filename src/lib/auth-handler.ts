@@ -1,6 +1,8 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { user } from "@/db/schema";
+import type { Dictionary } from "@/i18n/dictionaries";
+import { languageCookieHeader } from "@/i18n/language-cookie";
 import { auth } from "@/lib/auth";
 import { getClientIp } from "@/lib/client-ip";
 import {
@@ -40,9 +42,14 @@ async function readJsonBody(request: Request): Promise<Record<string, unknown>> 
   return {};
 }
 
-function tooManyAttempts(message: string, retryAfterSeconds: number): Response {
+type AuthErrorBody = {
+  code: keyof Dictionary["authErrors"];
+  message: string;
+};
+
+function tooManyAttempts(body: AuthErrorBody, retryAfterSeconds: number): Response {
   return Response.json(
-    { message },
+    body,
     {
       status: 429,
       headers: { "X-Retry-After": String(retryAfterSeconds) },
@@ -58,7 +65,10 @@ export async function handleAuthRequest(request: Request): Promise<Response> {
   const path = authPath(request);
   if (isSignUpPath(path)) {
     return Response.json(
-      { message: "Public sign-up is disabled." },
+      {
+        code: "SIGN_UP_DISABLED",
+        message: "Public sign-up is disabled.",
+      } satisfies AuthErrorBody,
       { status: 403 },
     );
   }
@@ -76,7 +86,10 @@ export async function handleAuthRequest(request: Request): Promise<Response> {
     const limit = await consumeAddressAndAccountLimits(addressKey, accountKey);
     if (!limit.allowed) {
       return tooManyAttempts(
-        "Too many sign-in attempts. Try again later.",
+        {
+          code: "TOO_MANY_SIGN_IN_ATTEMPTS",
+          message: "Too many sign-in attempts. Try again later.",
+        },
         limit.retryAfterSeconds,
       );
     }
@@ -93,13 +106,17 @@ export async function handleAuthRequest(request: Request): Promise<Response> {
     const limit = await consumeAddressAndAccountLimits(addressKey, accountKey);
     if (!limit.allowed) {
       return tooManyAttempts(
-        "Too many authenticator attempts. Try again later.",
+        {
+          code: "TOO_MANY_CODE_ATTEMPTS",
+          message: "Too many authenticator attempts. Try again later.",
+        },
         limit.retryAfterSeconds,
       );
     }
   }
 
   const response = await auth.handler(request);
+  let signedInUserId: string | null = null;
 
   if (addressKey && accountKey && response.ok && path === "/sign-in/email") {
     const payload = (await response.clone().json().catch(() => null)) as
@@ -108,9 +125,7 @@ export async function handleAuthRequest(request: Request): Promise<Response> {
     if (!payload?.twoFactorRedirect) {
       await resetLoginAttempts(addressKey);
       await resetLoginAttempts(accountKey);
-      if (payload?.user?.id) {
-        await markLastLogin(payload.user.id);
-      }
+      signedInUserId = payload?.user?.id ?? null;
     }
   }
 
@@ -127,7 +142,7 @@ export async function handleAuthRequest(request: Request): Promise<Response> {
       | { user?: { id?: string } }
       | null;
     if (payload?.user?.id) {
-      await markLastLogin(payload.user.id);
+      signedInUserId = payload.user.id;
       const email = await emailForUserId(payload.user.id);
       if (email) {
         await resetLoginAttempts(passwordAccountKey(email));
@@ -136,12 +151,29 @@ export async function handleAuthRequest(request: Request): Promise<Response> {
     }
   }
 
-  return response;
+  return signedInUserId ? finishSignIn(response, signedInUserId) : response;
 }
 
-async function markLastLogin(userId: string) {
+/**
+ * The saved language replaces whatever was picked on the login page, so the
+ * login page also shows it after the next sign-out.
+ */
+async function finishSignIn(response: Response, userId: string): Promise<Response> {
   await db
     .update(user)
     .set({ lastLoginAt: new Date() })
     .where(eq(user.id, userId));
+  const [row] = await db
+    .select({ language: user.language })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  if (!row) return response;
+  const headers = new Headers(response.headers);
+  headers.append("set-cookie", languageCookieHeader(row.language));
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }

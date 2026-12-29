@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
-import { AuthError, isAuthError } from "@/lib/auth-errors";
+import { errorText } from "@/i18n/errors";
+import { getI18n } from "@/i18n/server";
+import { AuthError } from "@/lib/auth-errors";
 import { isForbiddenCrossSiteRequest } from "@/lib/csrf";
 import { requireRole } from "@/lib/session";
 import { isAppRole, type AppRole } from "@/lib/roles";
@@ -26,16 +28,13 @@ async function guardAdminAction() {
       new Request("http://local/admin", { method: "POST", headers: requestHeaders }),
     )
   ) {
-    throw new AuthError("FORBIDDEN", "This request was refused.");
+    throw new AuthError("FORBIDDEN", "crossSite");
   }
   await requireRole("admin");
 }
 
-function fail(error: unknown): AdminActionResult {
-  if (isAuthError(error)) {
-    return { ok: false, error: error.message };
-  }
-  return { ok: false, error: "The change could not be saved. Try again." };
+async function fail(error: unknown): Promise<AdminActionResult> {
+  return { ok: false, error: errorText(await getI18n(), error, "changeNotSaved") };
 }
 
 function refreshAdmin() {
@@ -52,7 +51,7 @@ export async function createUserAction(input: {
   try {
     await guardAdminAction();
     if (!isAppRole(input.role)) {
-      return { ok: false, error: "Choose a role." };
+      throw new AuthError("FORBIDDEN", "roleRequired");
     }
     const created = await createUserWithTemporaryPassword({
       name: input.name,
@@ -77,7 +76,7 @@ export async function changeRoleAction(input: {
   try {
     await guardAdminAction();
     if (!isAppRole(input.role)) {
-      return { ok: false, error: "Choose a role." };
+      throw new AuthError("FORBIDDEN", "roleRequired");
     }
     await changeUserRole({ userId: input.userId, role: input.role as AppRole });
     refreshAdmin();

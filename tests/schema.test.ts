@@ -114,7 +114,7 @@ describe("schema", () => {
     );
     expect(rows).toHaveLength(1);
     expect(rows[0]?.kind).toBe("warehouse");
-    expect(rows[0]?.name).toBe("Warehouse");
+    expect(rows[0]?.name).toBe("Sandėlis");
     expect(Boolean(rows[0]?.archived)).toBe(false);
   });
 

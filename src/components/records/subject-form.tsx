@@ -6,12 +6,12 @@ import { RecordForm, TextField } from "@/components/records/record-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
+import { useI18n } from "@/i18n/client";
 import { otherSiteNotice, type NoticePlace } from "@/lib/notices";
 import type { PlacedRow } from "@/lib/placements";
 import type { PlaceOption } from "@/lib/records";
 import { createSubjectAction, updateSubjectAction } from "@/lib/subject-actions";
 import { SUBJECT_PATHS, type Subject } from "@/lib/subjects";
-import { text } from "@/lib/text";
 
 export type HolderOption = { id: string; name: string; place: NoticePlace };
 
@@ -22,14 +22,14 @@ export type FirstPlacement = {
   defaultDateTime: string;
 };
 
-const labels = text.records;
-
 function PlacementFields({
   subject,
   places,
   holders,
   defaultDateTime,
 }: FirstPlacement & { subject: Subject }) {
+  const { t } = useI18n();
+  const labels = t.records;
   const [placeId, setPlaceId] = useState("");
   const [holderId, setHolderId] = useState("");
   const place = places.find((option) => option.id === placeId);
@@ -37,6 +37,7 @@ function PlacementFields({
   const notice = inWarehouse
     ? null
     : otherSiteNotice(
+        t,
         holders.find((option) => option.id === holderId),
         place,
       );
@@ -90,14 +91,14 @@ function PlacementFields({
         </Field>
       ) : null}
       <TextField
-        label={text.move.when}
+        label={t.move.when}
         name="effectiveAt"
         type="datetime-local"
         required
         defaultValue={defaultDateTime}
       />
       <Field>
-        <FieldLabel htmlFor="note">{text.common.noteOptional}</FieldLabel>
+        <FieldLabel htmlFor="note">{t.common.noteOptional}</FieldLabel>
         <Textarea id="note" name="note" />
       </Field>
     </>
@@ -114,6 +115,8 @@ export function SubjectForm({
   record?: PlacedRow;
   placement?: FirstPlacement;
 }) {
+  const { t } = useI18n();
+  const labels = t.records;
   return (
     <RecordForm
       action={
@@ -123,7 +126,7 @@ export function SubjectForm({
       }
       basePath={SUBJECT_PATHS[subject]}
       recordId={record?.id}
-      submitLabel={record ? text.common.saveChanges : text.subjects[subject].add}
+      submitLabel={record ? t.common.saveChanges : t.subjects[subject].add}
     >
       {subject === "equipment" ? (
         <TextField
@@ -133,7 +136,7 @@ export function SubjectForm({
           defaultValue={record?.inventoryNumber ?? ""}
         />
       ) : null}
-      <TextField label={labels.name} name="name" required defaultValue={record?.name} />
+      <TextField label={labels.names[subject]} name="name" required defaultValue={record?.name} />
       {subject === "equipment" ? (
         <>
           <TextField

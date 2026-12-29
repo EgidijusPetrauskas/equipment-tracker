@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
+import { getI18n } from "@/i18n/server";
+import { fill } from "@/i18n/text";
 import type { PageResult } from "@/lib/paging";
-import { text } from "@/lib/text";
 import { cn } from "@/lib/utils";
 
 function PagerLink({ href, label }: { href: string | null; label: string }) {
@@ -20,7 +21,7 @@ function PagerLink({ href, label }: { href: string | null; label: string }) {
   );
 }
 
-export function ListPager({
+export async function ListPager({
   result,
   hrefFor,
 }: {
@@ -29,20 +30,21 @@ export function ListPager({
 }) {
   const { page, pageCount, total } = result;
   if (total === 0) return null;
+  const { t } = await getI18n();
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">
-        {text.common.pager(total, page, pageCount)}
+        {fill(t.common.pager, { total, page, pages: pageCount })}
       </p>
       {pageCount > 1 ? (
         <div className="grid grid-cols-2 gap-2 sm:max-w-sm">
           <PagerLink
             href={page > 1 ? hrefFor(page - 1) : null}
-            label={text.common.previous}
+            label={t.common.previous}
           />
           <PagerLink
             href={page < pageCount ? hrefFor(page + 1) : null}
-            label={text.common.next}
+            label={t.common.next}
           />
         </div>
       ) : null}

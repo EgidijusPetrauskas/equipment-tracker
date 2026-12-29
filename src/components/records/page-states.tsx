@@ -1,3 +1,5 @@
+"use client";
+
 import Link from "next/link";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -9,13 +11,14 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import { text } from "@/lib/text";
+import { useI18n } from "@/i18n/client";
 import { cn } from "@/lib/utils";
 
 export function RecordsLoading() {
+  const { t } = useI18n();
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-4" aria-busy="true">
-      <p className="text-sm text-muted-foreground">{text.common.loading}</p>
+      <p className="text-sm text-muted-foreground">{t.common.loading}</p>
       <Skeleton className="h-10 w-48" />
       <Skeleton className="h-11 w-full" />
       <Skeleton className="h-40 w-full" />
@@ -34,11 +37,12 @@ export function PageHeading({ title, intro }: { title: string; intro: string }) 
 }
 
 export function NoAccess({ title }: { title: string }) {
+  const { t } = useI18n();
   return (
     <div className="mx-auto w-full max-w-5xl">
       <Alert>
         <AlertTitle>{title}</AlertTitle>
-        <AlertDescription>{text.common.noAccess}</AlertDescription>
+        <AlertDescription>{t.errors.noAccess}</AlertDescription>
       </Alert>
     </div>
   );
@@ -73,14 +77,15 @@ export function RecordsEmpty({
 }
 
 export function RecordsError({ title, retry }: { title: string; retry: () => void }) {
+  const { t } = useI18n();
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-4">
       <Alert variant="destructive">
         <AlertTitle>{title}</AlertTitle>
-        <AlertDescription>{text.common.pageFailed}</AlertDescription>
+        <AlertDescription>{t.states.pageFailed}</AlertDescription>
       </Alert>
       <Button type="button" className="h-11 w-fit px-4" onClick={retry}>
-        {text.common.tryAgain}
+        {t.common.tryAgain}
       </Button>
     </div>
   );

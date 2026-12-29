@@ -1,6 +1,6 @@
 import mysql from "mysql2/promise";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { chosenHomeSite, loadHomeSite } from "@/lib/home-filter";
+import { chosenHomeSite, loadHomeSite, sortHomePlaces } from "@/lib/home-filter";
 import { RECORD_PAGE_SIZE } from "@/lib/paging";
 import { listPlaceOptions } from "@/lib/records";
 import {
@@ -29,6 +29,30 @@ describe("home site filter", () => {
 
   afterAll(async () => {
     await pool.end();
+  });
+
+  it("sorts site choices in the reader's language", () => {
+    const places = [
+      { id: "warehouse", name: "Sandėlis", kind: "warehouse" as const },
+      { id: "s", name: "Siauliai", kind: "site" as const },
+      { id: "sh", name: "Šiauliai", kind: "site" as const },
+      { id: "z", name: "Zarasai", kind: "site" as const },
+      { id: "zh", name: "Žagarė", kind: "site" as const },
+    ];
+    expect(sortHomePlaces(places, "lt").map((place) => place.name)).toEqual([
+      "Sandėlis",
+      "Siauliai",
+      "Šiauliai",
+      "Zarasai",
+      "Žagarė",
+    ]);
+    expect(sortHomePlaces(places, "en").map((place) => place.name)).toEqual([
+      "Sandėlis",
+      "Siauliai",
+      "Šiauliai",
+      "Žagarė",
+      "Zarasai",
+    ]);
   });
 
   it("accepts only an active place from the home URL", async () => {

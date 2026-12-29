@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import mysql from "mysql2/promise";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { recoverAdminTwoFactor } from "@/db/admin-recovery";
+import { createI18n } from "@/i18n";
 import { describeActivity, redactActivityDetails } from "@/lib/activity-format";
 import { listActivity } from "@/lib/activity-query";
 import {
@@ -28,9 +29,10 @@ const SECOND_SECRET = "test-second-totp-secret-32chars!";
 
 let requestHeaders = new Headers();
 
-vi.mock("next/headers", () => ({
-  headers: async () => requestHeaders,
-}));
+vi.mock("next/headers", async () => {
+  const { nextHeaders } = await import("./next-headers");
+  return nextHeaders(() => requestHeaders);
+});
 
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
@@ -257,6 +259,15 @@ describe("admin users, activity, and recovery", () => {
       ],
     );
 
+    const lithuanian = await listActivity({ page: 1 });
+    expect(lithuanian.rows.map((row) => row.sentence)).toContain(
+      "Admin User pridėjo naudotoją: logged@example.local, rolė – vadovas.",
+    );
+    expect(lithuanian.rows.map((row) => row.sentence)).toContain(
+      "Admin User atliko veiksmą „item custom note“ (Įranga): Laser.",
+    );
+
+    await pool.query("update `user` set language = 'en' where email = 'admin@example.local'");
     const page = await listActivity({ page: 1 });
     expect(page.rows[0]?.sentence).toMatch(/Admin User/);
     expect(page.rows.some((row) => row.sentence.includes("added a user"))).toBe(true);
@@ -270,13 +281,13 @@ describe("admin users, activity, and recovery", () => {
     expect(filtered.rows.every((row) => row.entityType === "user")).toBe(true);
 
     expect(
-      describeActivity({
+      describeActivity(createI18n("en", "Europe/Vilnius"), {
         actorName: "Admin User",
         action: "site.relabel",
         entityType: "location",
         details: null,
       }),
-    ).toBe("Admin User site relabel (location).");
+    ).toBe("Admin User site relabel (Sites).");
     expect(redactActivityDetails(JSON.stringify({ password: "x", name: "Saw" }))).toBe(
       JSON.stringify({ name: "Saw" }),
     );

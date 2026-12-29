@@ -1,11 +1,12 @@
 import "server-only";
 
 import { headers } from "next/headers";
+import { LocalizedError } from "@/i18n/errors";
 import { isForbiddenCrossSiteRequest } from "@/lib/csrf";
 
-export class CrossSiteRequestError extends Error {
+export class CrossSiteRequestError extends LocalizedError {
   constructor() {
-    super("This request was blocked because it came from another site.");
+    super("crossSite");
     this.name = "CrossSiteRequestError";
   }
 }

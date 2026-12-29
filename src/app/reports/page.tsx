@@ -4,19 +4,18 @@ import {
   loadReportPage,
   parseReportPages,
 } from "@/app/reports/data";
-import { parseReportQuery, ReportQueryError } from "@/app/reports/params";
+import { parseReportQuery } from "@/app/reports/params";
 import { NoAccess, PageHeading } from "@/components/records/page-states";
 import { ReportsFilters } from "@/components/reports/reports-filters";
 import { ReportsLoading } from "@/components/reports/reports-loading";
 import { ReportsResults } from "@/components/reports/reports-results";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { errorText } from "@/i18n/errors";
+import { getI18n } from "@/i18n/server";
 import { isAuthError } from "@/lib/auth-errors";
 import type { SearchParams } from "@/lib/paging";
 import { hasPermission } from "@/lib/permissions";
 import { requireAppPage } from "@/lib/session";
-import { text } from "@/lib/text";
-
-const words = text.reports;
 
 function ReportProblem({ title, message }: { title: string; message: string }) {
   return (
@@ -29,6 +28,8 @@ function ReportProblem({ title, message }: { title: string; message: string }) {
 
 async function ReportsContent({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const user = await requireAppPage();
+  const i18n = await getI18n();
+  const words = i18n.t.reports;
   if (!hasPermission(user.role, "reports.export")) {
     return <NoAccess title={words.unavailable} />;
   }
@@ -44,9 +45,7 @@ async function ReportsContent({ searchParams }: { searchParams: Promise<SearchPa
         <ReportsFilters query={parseReportQuery({})} options={options} />
         <ReportProblem
           title={words.checkFilters}
-          message={
-            error instanceof ReportQueryError ? error.message : words.filtersUnreadable
-          }
+          message={errorText(i18n, error, "reportFiltersUnreadable")}
         />
       </div>
     );
@@ -74,11 +73,12 @@ async function ReportsContent({ searchParams }: { searchParams: Promise<SearchPa
   );
 }
 
-export default function ReportsPage({
+export default async function ReportsPage({
   searchParams,
 }: {
   searchParams: Promise<SearchParams>;
 }) {
+  const words = (await getI18n()).t.reports;
   return (
     <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-4 overflow-x-hidden">
       <PageHeading title={words.title} intro={words.intro} />

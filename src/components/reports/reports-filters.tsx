@@ -13,9 +13,8 @@ import { NativeSelect } from "@/components/native-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { text } from "@/lib/text";
-
-const words = text.reports;
+import { useI18n } from "@/i18n/client";
+import { fill } from "@/i18n/text";
 
 function FilterField({
   id,
@@ -42,6 +41,8 @@ export function ReportsFilters({
   options: ReportFilterOptions;
 }) {
   const router = useRouter();
+  const { t } = useI18n();
+  const words = t.reports;
   const [draft, setDraft] = useState(query);
   const update = (patch: Partial<ReportQuery>) =>
     setDraft((current) => ({ ...current, ...patch }));
@@ -86,7 +87,7 @@ export function ReportsFilters({
           <option value="">{words.allLocations}</option>
           {options.locations.map((option) => (
             <option key={option.id} value={option.id}>
-              {option.archived ? text.common.archivedOption(option.name) : option.name}
+              {option.archived ? fill(t.common.archivedOption, { name: option.name }) : option.name}
             </option>
           ))}
         </NativeSelect>

@@ -3,10 +3,8 @@
 import { NativeSelect } from "@/components/native-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useI18n } from "@/i18n/client";
 import type { PlaceOption } from "@/lib/records";
-import { text } from "@/lib/text";
-
-const words = text.home;
 
 export function HomeFilters({
   search,
@@ -17,6 +15,9 @@ export function HomeFilters({
   site: string | null;
   places: PlaceOption[];
 }) {
+  const { t } = useI18n();
+  const words = t.home;
+
   return (
     <form method="get" action="/" className="flex min-w-0 flex-col gap-3">
       <div className="flex min-w-0 flex-col gap-2">
@@ -55,7 +56,7 @@ export function HomeFilters({
             autoComplete="off"
           />
           <Button type="submit" variant="outline" className="h-12 px-5 text-base">
-            {text.common.search}
+            {t.common.search}
           </Button>
         </div>
       </div>

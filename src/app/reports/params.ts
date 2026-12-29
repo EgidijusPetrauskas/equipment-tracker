@@ -1,6 +1,8 @@
+import type { Dictionary } from "@/i18n/dictionaries";
+import { LocalizedError } from "@/i18n/errors";
+import { fill } from "@/i18n/text";
 import { firstValue, recordsHref } from "@/lib/paging";
 import { isMonth, thisMonth } from "@/lib/month-report";
-import { text } from "@/lib/text";
 
 export const REPORT_COLUMN_PAGE_SIZE = 12;
 export const REPORT_ROW_PAGE_SIZE = 25;
@@ -22,21 +24,15 @@ export type ReportQueryInput = {
   view?: string | string[];
 };
 
-export class ReportQueryError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ReportQueryError";
-  }
-}
+export class ReportQueryError extends LocalizedError {}
 
 const SEARCH_MAX = 100;
-const words = text.reports;
 
-function parseId(value: string, label: string): string | null {
+function parseId(value: string): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
   if (!/^[A-Za-z0-9_-]{1,36}$/.test(trimmed)) {
-    throw new ReportQueryError(words.badChoice(label));
+    throw new ReportQueryError("reportChoiceInvalid", { field: "reportSite" });
   }
   return trimmed;
 }
@@ -45,19 +41,19 @@ function parseView(value: string): ReportView {
   const trimmed = value.trim();
   if (!trimmed) return "equipment";
   if ((REPORT_VIEWS as readonly string[]).includes(trimmed)) return trimmed as ReportView;
-  throw new ReportQueryError(words.badChoice(words.labels.view));
+  throw new ReportQueryError("reportChoiceInvalid", { field: "reportView" });
 }
 
 export function parseReportQuery(input: ReportQueryInput, now = new Date()): ReportQuery {
   const month = firstValue(input.month).trim() || thisMonth(now);
-  if (!isMonth(month)) throw new ReportQueryError(words.badMonth);
+  if (!isMonth(month)) throw new ReportQueryError("reportMonthInvalid");
   const equipment = firstValue(input.equipment).trim();
   if (equipment.length > SEARCH_MAX) {
-    throw new ReportQueryError(words.searchTooLong(SEARCH_MAX));
+    throw new ReportQueryError("reportEquipmentSearchTooLong", { max: SEARCH_MAX });
   }
   return {
     month,
-    locationId: parseId(firstValue(input.location), words.labels.location),
+    locationId: parseId(firstValue(input.location)),
     equipment,
     view: parseView(firstValue(input.view)),
   };
@@ -97,7 +93,6 @@ export function reportsExportHref(query: ReportQuery): string {
   return `/reports/export?${reportSearchParams(query).toString()}`;
 }
 
-export function exportFileName(query: ReportQuery): string {
-  const kind = query.view === "repairs" ? "repairs" : query.view === "employees" ? "employees" : "month";
-  return `equipment-${kind}-${query.month}.xlsx`;
+export function exportFileName(t: Dictionary, query: ReportQuery): string {
+  return fill(t.excel.fileName[query.view], { month: query.month });
 }

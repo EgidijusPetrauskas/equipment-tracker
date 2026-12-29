@@ -14,9 +14,10 @@ const headerState = {
   current: new Headers(),
 };
 
-vi.mock("next/headers", () => ({
-  headers: async () => headerState.current,
-}));
+vi.mock("next/headers", async () => {
+  const { nextHeaders } = await import("./next-headers");
+  return nextHeaders(() => headerState.current);
+});
 
 vi.mock("next/cache", () => ({
   revalidatePath: () => undefined,
@@ -40,8 +41,8 @@ async function insertLoginUser(
   const password = await hashPassword(input.password);
   await pool.query(
     `insert into \`user\`
-      (id, name, email, email_verified, created_at, updated_at, role, banned, two_factor_enabled, must_change_password)
-     values (?, ?, ?, 1, ?, ?, ?, 0, ?, 0)`,
+      (id, name, email, email_verified, created_at, updated_at, role, banned, two_factor_enabled, must_change_password, language)
+     values (?, ?, ?, 1, ?, ?, ?, 0, ?, 0, 'en')`,
     [
       input.id,
       input.name,
@@ -119,6 +120,7 @@ describe("move server actions", () => {
       password: "sample-admin",
       twoFactorEnabled: false,
     });
+    await pool.query("update `user` set language = 'en' where id = ?", [ids.manager]);
     const managerPassword = await hashPassword("sample-manager");
     const now = new Date("2026-01-01T00:00:00.000Z");
     await pool.query(
@@ -211,6 +213,7 @@ describe("move server actions", () => {
 
   it("refuses a signed-out caller", async () => {
     const { recordHandover } = await import("@/app/move/actions");
+    headerState.current = new Headers({ cookie: "language=en" });
     const result = await recordHandover({
       requestId: crypto.randomUUID(),
       type: "move",
@@ -265,7 +268,7 @@ describe("move server actions", () => {
     expect(result.ok).toBe(true);
   });
 
-  it("returns validation and MovementError messages as they are", async () => {
+  it("explains why a move was refused", async () => {
     const { recordHandover } = await import("@/app/move/actions");
     await signIn("manager@example.local", "sample-manager");
     const attempt = (change: Record<string, string>) =>
@@ -299,6 +302,33 @@ describe("move server actions", () => {
     });
   });
 
+  it("explains a refusal in the signed-in person's language", async () => {
+    const { recordHandover } = await import("@/app/move/actions");
+    await pool.query("update `user` set language = 'lt' where id = ?", [ids.manager]);
+    await signIn("manager@example.local", "sample-manager");
+    const attempt = (change: Record<string, string>) =>
+      recordHandover({
+        requestId: crypto.randomUUID(),
+        subject: "equipment",
+        subjectId: ids.hammer,
+        type: "move",
+        fromLocationId: ids.warehouse,
+        toLocationId: ids.vilnius,
+        effectiveAtLocal: localNow(),
+        ...change,
+      });
+    expect(await attempt({ toLocationId: "" })).toEqual({
+      ok: false,
+      message: "Pasirinkite vietą.",
+    });
+    expect(await attempt({ fromLocationId: ids.kaunas })).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(
+        /^Pagal istoriją \d{4}-\d{2}-\d{2} \d{2}:\d{2} Bosch rotary hammer buvo kitur: „Main warehouse“, o ne „Kaunas fit-out“\.$/,
+      ),
+    });
+  });
+
   it("blocks a cross-site submission", async () => {
     const { recordHandover } = await import("@/app/move/actions");
     await signIn("manager@example.local", "sample-manager");
@@ -314,7 +344,7 @@ describe("move server actions", () => {
     });
     expect(result).toEqual({
       ok: false,
-      message: "Cross-site request refused.",
+      message: "This request was blocked because it came from another site.",
     });
   });
 

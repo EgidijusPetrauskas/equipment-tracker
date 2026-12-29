@@ -6,6 +6,7 @@ import { migrate } from "drizzle-orm/mysql2/migrator";
 import mysql from "mysql2/promise";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrateDatabase } from "@/db/migrate-database";
+import { UpgradeError } from "@/db/upgrade-check";
 
 const uri = process.env.DATABASE_URL!;
 const LAST_MIGRATION_WITH_AMOUNTS = 5;
@@ -66,6 +67,7 @@ describe("upgrading a database that still has quantities", () => {
     connection = await mysql.createConnection({ uri, timezone: "Z", multipleStatements: true });
     await dropAllTables();
     await migrateToPreviousVersion();
+    await connection.query("update locations set name = 'Warehouse'");
     await connection.query(
       "insert into `user` (id, name, email, created_at, updated_at, role) values ('u', 'U', 'u@example.local', now(3), now(3), 'manager')",
     );
@@ -93,7 +95,9 @@ describe("upgrading a database that still has quantities", () => {
       (reason: Error) => reason,
     );
     expect(error?.message).toContain("Nothing was changed or deleted");
-    expect(error?.message).toContain("EQ-many  Item many");
+    expect(error).toBeInstanceOf(UpgradeError);
+    expect(error?.message).toContain("Niekas nepakeista ir neištrinta");
+    expect(error?.message.match(/EQ-many  Item many/g)).toHaveLength(2);
     expect(error?.message).not.toContain("EQ-one");
     expect(error?.message).toContain("npm run db:reset");
     expect(await readAll()).toEqual(before);
@@ -111,5 +115,10 @@ describe("upgrading a database that still has quantities", () => {
       { item_id: "two", employee_id: "e", moved_employee_id: null },
     ]);
     await expect(migrateDatabase(uri)).resolves.toBeUndefined();
+
+    const [locations] = await connection.query<mysql.RowDataPacket[]>("select name from locations");
+    expect(locations.map((row) => row.name)).toEqual(["Warehouse"]);
+    const [users] = await connection.query<mysql.RowDataPacket[]>("select language from `user`");
+    expect(users.map((row) => row.language)).toEqual(["lt"]);
   });
 });

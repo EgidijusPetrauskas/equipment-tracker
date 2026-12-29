@@ -7,12 +7,12 @@ import {
   RecordsLoading,
 } from "@/components/records/page-states";
 import { PlacementList } from "@/components/records/placement-list";
+import { getI18n } from "@/i18n/server";
 import { firstValue, parsePage, recordsHref, type SearchParams } from "@/lib/paging";
 import { pagePlacements } from "@/lib/placements";
 import { listPlaceOptions } from "@/lib/records";
 import { loadRecordsViewer } from "@/lib/records-view";
 import { SUBJECT_PATHS, type Subject } from "@/lib/subjects";
-import { text } from "@/lib/text";
 
 type Props = { subject: Subject; searchParams: Promise<SearchParams> };
 
@@ -31,7 +31,8 @@ async function SubjectList({ subject, searchParams }: Props) {
     listPlaceOptions(),
   ]);
 
-  const words = text.subjects[subject];
+  const { t } = await getI18n();
+  const words = t.subjects[subject];
   const basePath = SUBJECT_PATHS[subject];
   const addLabel = viewer.canWrite[subject] && !archived ? words.add : undefined;
 
