@@ -3,7 +3,13 @@ import mysql from "mysql2/promise";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthError } from "@/lib/auth-errors";
 import { isForbiddenCrossSiteRequest } from "@/lib/csrf";
-import { consumeLoginAttempt, LOGIN_LIMIT_MAX } from "@/lib/login-limits";
+import {
+  ACCOUNT_LOGIN_LIMIT_MAX,
+  ACCOUNT_LOGIN_LIMIT_WINDOW_MS,
+  consumeLoginAttempt,
+  LOGIN_LIMIT_MAX,
+  passwordAccountKey,
+} from "@/lib/login-limits";
 import { hasPermission } from "@/lib/permissions";
 import {
   changeUserRole,
@@ -24,6 +30,35 @@ import {
   resetAuthTables,
   signIn,
 } from "./auth-helpers";
+
+function rotatingAddressHeaders(index: number): Headers {
+  const headers = new Headers();
+  headers.set("x-real-ip", `198.51.100.${index + 1}`);
+  headers.set("x-forwarded-for", `203.0.113.${index + 1}, 10.0.0.1`);
+  return headers;
+}
+
+async function limitedPasswordAttempts(email: string, password: string) {
+  for (let i = 0; i < ACCOUNT_LOGIN_LIMIT_MAX; i += 1) {
+    const attempt = await authRequest("/sign-in/email", {
+      method: "POST",
+      headers: rotatingAddressHeaders(i),
+      body: JSON.stringify({ email, password }),
+    });
+    expect(attempt.status).not.toBe(429);
+  }
+  const limited = await authRequest("/sign-in/email", {
+    method: "POST",
+    headers: rotatingAddressHeaders(ACCOUNT_LOGIN_LIMIT_MAX),
+    body: JSON.stringify({ email, password }),
+  });
+  const body = (await limited.json()) as { message?: string };
+  return {
+    status: limited.status,
+    message: body.message,
+    retryAfter: Number(limited.headers.get("X-Retry-After")),
+  };
+}
 
 const databaseUrl = process.env.DATABASE_URL!;
 const ADMIN_SECRET = "test-admin-totp-secret-32chars!!";
@@ -328,6 +363,92 @@ describe("auth flows and roles", () => {
       body: JSON.stringify({ code: "000000" }),
     });
     expect(limited.status).toBe(429);
+  });
+
+  it("still limits password attempts when the address headers change every time", async () => {
+    const known = await limitedPasswordAttempts("manager@example.local", "wrong-password");
+    const unknown = await limitedPasswordAttempts("nobody@example.local", "wrong-password");
+    expect(known.status).toBe(429);
+    expect(unknown.status).toBe(429);
+    expect(known.message).toBe(unknown.message);
+    expect(known.message).toBe("Too many sign-in attempts. Try again later.");
+    expect(known.retryAfter).toBeGreaterThan(0);
+    expect(known.retryAfter).toBeLessThanOrEqual(ACCOUNT_LOGIN_LIMIT_WINDOW_MS / 1000);
+
+    const [rows] = await pool.query<mysql.RowDataPacket[]>(
+      "select count from rate_limit where `key` = ?",
+      [passwordAccountKey("manager@example.local")],
+    );
+    expect(Number(rows[0]?.count)).toBe(ACCOUNT_LOGIN_LIMIT_MAX);
+  });
+
+  it("still limits authenticator attempts when the address headers change every time", async () => {
+    const first = await signIn("admin@example.local", "admin-password", "198.51.100.50");
+    expect(first.body?.twoFactorRedirect).toBe(true);
+    for (let i = 0; i < ACCOUNT_LOGIN_LIMIT_MAX; i += 1) {
+      const attempt = await authRequest("/two-factor/verify-totp", {
+        method: "POST",
+        cookie: first.cookie,
+        headers: rotatingAddressHeaders(i),
+        body: JSON.stringify({ code: "000000" }),
+      });
+      expect(attempt.status).not.toBe(429);
+    }
+    const limited = await authRequest("/two-factor/verify-totp", {
+      method: "POST",
+      cookie: first.cookie,
+      headers: rotatingAddressHeaders(ACCOUNT_LOGIN_LIMIT_MAX),
+      body: JSON.stringify({ code: "000000" }),
+    });
+    expect(limited.status).toBe(429);
+    const body = (await limited.json()) as { message?: string };
+    expect(body.message).toBe("Too many authenticator attempts. Try again later.");
+  });
+
+  it("counts simultaneous password attempts against the account limit", async () => {
+    const attempts = await Promise.all(
+      Array.from({ length: ACCOUNT_LOGIN_LIMIT_MAX + 8 }, (_, index) =>
+        authRequest("/sign-in/email", {
+          method: "POST",
+          headers: rotatingAddressHeaders(index),
+          body: JSON.stringify({
+            email: "manager@example.local",
+            password: "wrong-password",
+          }),
+        }),
+      ),
+    );
+    const statuses = attempts.map((response) => response.status);
+    expect(statuses.filter((status) => status === 429).length).toBeGreaterThan(0);
+    expect(statuses.filter((status) => status !== 429).length).toBeLessThanOrEqual(
+      ACCOUNT_LOGIN_LIMIT_MAX,
+    );
+
+    const [rows] = await pool.query<mysql.RowDataPacket[]>(
+      "select count from rate_limit where `key` = ?",
+      [passwordAccountKey("manager@example.local")],
+    );
+    expect(Number(rows[0]?.count)).toBe(ACCOUNT_LOGIN_LIMIT_MAX);
+  });
+
+  it("counts simultaneous authenticator attempts against the account limit", async () => {
+    const first = await signIn("admin@example.local", "admin-password", "198.51.100.60");
+    expect(first.body?.twoFactorRedirect).toBe(true);
+    const attempts = await Promise.all(
+      Array.from({ length: ACCOUNT_LOGIN_LIMIT_MAX + 8 }, (_, index) =>
+        authRequest("/two-factor/verify-totp", {
+          method: "POST",
+          cookie: first.cookie,
+          headers: rotatingAddressHeaders(index + 30),
+          body: JSON.stringify({ code: "000000" }),
+        }),
+      ),
+    );
+    const statuses = attempts.map((response) => response.status);
+    expect(statuses.filter((status) => status === 429).length).toBeGreaterThan(0);
+    expect(statuses.filter((status) => status !== 429).length).toBeLessThanOrEqual(
+      ACCOUNT_LOGIN_LIMIT_MAX,
+    );
   });
 
   it("refuses cross-site state-changing requests and ignores a missing header", async () => {

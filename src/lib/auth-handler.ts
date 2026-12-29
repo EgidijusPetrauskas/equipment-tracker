@@ -8,9 +8,13 @@ import {
   isForbiddenCrossSiteRequest,
 } from "@/lib/csrf";
 import {
-  consumeLoginAttempt,
+  consumeAddressAndAccountLimits,
+  emailForUserId,
+  passwordAccountKey,
   passwordAttemptKey,
+  pendingTwoFactorAccountId,
   resetLoginAttempts,
+  twoFactorAccountKey,
   twoFactorAttemptKey,
 } from "@/lib/login-limits";
 
@@ -36,6 +40,16 @@ async function readJsonBody(request: Request): Promise<Record<string, unknown>> 
   return {};
 }
 
+function tooManyAttempts(message: string, retryAfterSeconds: number): Response {
+  return Response.json(
+    { message },
+    {
+      status: 429,
+      headers: { "X-Retry-After": String(retryAfterSeconds) },
+    },
+  );
+}
+
 export async function handleAuthRequest(request: Request): Promise<Response> {
   if (isForbiddenCrossSiteRequest(request)) {
     return crossSiteRefusalResponse();
@@ -50,20 +64,20 @@ export async function handleAuthRequest(request: Request): Promise<Response> {
   }
 
   const ip = getClientIp(request.headers);
-  let limitKey: string | null = null;
+  let addressKey: string | null = null;
+  let accountKey: string | null = null;
+  let passwordEmail = "";
 
   if (request.method === "POST" && path === "/sign-in/email") {
     const body = await readJsonBody(request);
-    const email = typeof body.email === "string" ? body.email : "";
-    limitKey = passwordAttemptKey(ip, email);
-    const limit = await consumeLoginAttempt(limitKey);
+    passwordEmail = typeof body.email === "string" ? body.email : "";
+    addressKey = passwordAttemptKey(ip, passwordEmail);
+    accountKey = passwordAccountKey(passwordEmail);
+    const limit = await consumeAddressAndAccountLimits(addressKey, accountKey);
     if (!limit.allowed) {
-      return Response.json(
-        { message: "Too many sign-in attempts. Try again later." },
-        {
-          status: 429,
-          headers: { "X-Retry-After": String(limit.retryAfterSeconds) },
-        },
+      return tooManyAttempts(
+        "Too many sign-in attempts. Try again later.",
+        limit.retryAfterSeconds,
       );
     }
   }
@@ -73,27 +87,27 @@ export async function handleAuthRequest(request: Request): Promise<Response> {
     (path === "/two-factor/verify-totp" ||
       path === "/two-factor/verify-backup-code")
   ) {
-    limitKey = twoFactorAttemptKey(ip);
-    const limit = await consumeLoginAttempt(limitKey);
+    const accountId = await pendingTwoFactorAccountId(request.headers);
+    addressKey = twoFactorAttemptKey(ip);
+    accountKey = twoFactorAccountKey(accountId);
+    const limit = await consumeAddressAndAccountLimits(addressKey, accountKey);
     if (!limit.allowed) {
-      return Response.json(
-        { message: "Too many authenticator attempts. Try again later." },
-        {
-          status: 429,
-          headers: { "X-Retry-After": String(limit.retryAfterSeconds) },
-        },
+      return tooManyAttempts(
+        "Too many authenticator attempts. Try again later.",
+        limit.retryAfterSeconds,
       );
     }
   }
 
   const response = await auth.handler(request);
 
-  if (limitKey && response.ok && path === "/sign-in/email") {
+  if (addressKey && accountKey && response.ok && path === "/sign-in/email") {
     const payload = (await response.clone().json().catch(() => null)) as
       | { twoFactorRedirect?: boolean; user?: { id?: string } }
       | null;
     if (!payload?.twoFactorRedirect) {
-      await resetLoginAttempts(limitKey);
+      await resetLoginAttempts(addressKey);
+      await resetLoginAttempts(accountKey);
       if (payload?.user?.id) {
         await markLastLogin(payload.user.id);
       }
@@ -101,17 +115,24 @@ export async function handleAuthRequest(request: Request): Promise<Response> {
   }
 
   if (
-    limitKey &&
+    addressKey &&
+    accountKey &&
     response.ok &&
     (path === "/two-factor/verify-totp" ||
       path === "/two-factor/verify-backup-code")
   ) {
-    await resetLoginAttempts(limitKey);
+    await resetLoginAttempts(addressKey);
+    await resetLoginAttempts(accountKey);
     const payload = (await response.clone().json().catch(() => null)) as
       | { user?: { id?: string } }
       | null;
     if (payload?.user?.id) {
       await markLastLogin(payload.user.id);
+      const email = await emailForUserId(payload.user.id);
+      if (email) {
+        await resetLoginAttempts(passwordAccountKey(email));
+      }
+      await resetLoginAttempts(twoFactorAccountKey(payload.user.id));
     }
   }
 

@@ -1,7 +1,8 @@
 /**
- * Client IP for login limits behind Hostinger's proxy.
- * Prefer X-Real-IP, then the first X-Forwarded-For hop. A missing value
- * falls back to a shared bucket so limits still apply.
+ * Client IP for the extra per-address login limit.
+ * Prefer X-Real-IP, then the first X-Forwarded-For hop. A visitor can change
+ * these headers if the proxy does not overwrite them, so the account limit
+ * does not use this value. A missing value falls back to a shared bucket.
  */
 export function getClientIp(headers: Headers): string {
   const realIp = headers.get("x-real-ip")?.trim();

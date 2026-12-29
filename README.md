@@ -14,6 +14,8 @@ There is no public sign-up. Employees named on a movement do not log in.
 
 The last active admin cannot be disabled or demoted.
 
+Sign-in is limited per account, even if the visitor changes the address headers. After 20 failed password attempts, or 20 failed authenticator attempts, that account waits 5 minutes. A second limit of 8 attempts in 15 minutes also applies per address. An unknown email gets the same “too many attempts” response as a real account.
+
 ## Run locally with sample data
 
 You need Node.js 20.19 or newer, and Docker for the local MariaDB server.

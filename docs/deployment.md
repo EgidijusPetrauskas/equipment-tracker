@@ -388,7 +388,7 @@ Remove the allowed IP when the outside work is finished. Anyone who has the pass
 - Whether Hostinger sets `NODE_ENV` during the managed build.
 - Whether saving environment variables always redeploys, or only needs a restart. Hostinger’s own pages differ. After changing `BETTER_AUTH_URL`, redeploy.
 - Whether Hostinger’s proxy forwards the public host, an internal host, or both. A local HTTPS rehearsal with an internal Host worked both when `X-Forwarded-Host` was the public address and when that header was absent, because the build allows saves from the `BETTER_AUTH_URL` host. Redeploy after changing the public address.
-- Whether Hostinger overwrites `X-Real-IP` and `X-Forwarded-For`. Login limits use those headers. If a visitor can supply them, the visitor can change the address used for the limit.
+- Whether Hostinger overwrites `X-Real-IP` and `X-Forwarded-For`. The extra per-address limit uses those headers. A separate limit per account ignores them: 20 password attempts, or 20 authenticator attempts, then a 5 minute wait. The per-address limit stays at 8 attempts in 15 minutes.
 - The exact MariaDB version on your server. Check it in phpMyAdmin with `SELECT VERSION();` if a database error mentions the version.
 - A Node.js-specific backup restore procedure. Hostinger’s restore guide is written mainly around website files and WordPress.
 - Whether `node` can be run in the SSH terminal. Hostinger’s Node.js deploy FAQ says npm commands cannot be run through SSH. This app does not need that.

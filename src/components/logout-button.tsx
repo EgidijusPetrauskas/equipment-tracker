@@ -14,7 +14,12 @@ export function LogoutButton({ className }: { className?: string }) {
   }
 
   return (
-    <Button type="button" variant="outline" className={className} onClick={logout}>
+    <Button
+      type="button"
+      variant="outline"
+      className={className ? `h-11 min-h-11 ${className}` : "h-11 min-h-11"}
+      onClick={logout}
+    >
       Log out
     </Button>
   );

@@ -146,6 +146,13 @@ export const auth = betterAuth({
     }),
     twoFactor({
       issuer: "Equipment Tracker",
+      accountLockout: {
+        enabled: true,
+        // Our own account limit stops attempts first, with a 5 minute wait.
+        // Keep this backup lock above that threshold and no longer than that wait.
+        maxFailedAttempts: 30,
+        durationSeconds: 300,
+      },
     }),
     nextCookies(),
   ],
