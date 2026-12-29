@@ -82,15 +82,13 @@ The admin created by `admin:create` is a separate account from the sample admin.
 | `npm run db:seed` | Load sample data. Local use only. |
 | `npm run auth:totp` | Print a local authenticator code |
 | `npm run lint` | Run ESLint |
-| `npm run typecheck` | Run TypeScript. On a fresh clone, run this after `npm run dev` or `npm run build` has started once, so Next.js can write its type files. |
+| `npm run typecheck` | Generate Next.js route types, then run TypeScript. This works on a fresh clone. |
 | `npm test` | Run the test suite against `TEST_DATABASE_URL` |
-| `npm run build` | Production build: migrate, create the first admin if needed, then `next build --webpack`. Does not load sample data. |
-| `npm run build:app` | Build the Next.js app only |
-| `npm start` | Start the built app with `next start` on `127.0.0.1:43147` |
-| `npm run start:standalone` | Start the standalone server Next.js writes for production |
+| `npm run build` | Production build: migrate, create the first admin if needed, then `next build --webpack`. Does not load sample data. Stops if `DATABASE_URL`, `BETTER_AUTH_SECRET`, or `BETTER_AUTH_URL` is missing. |
+| `npm run build:app` | Build the Next.js app only. Needs `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL`. Does not need a database. |
+| `npm start` | Start the standalone production server, with its static files, on `127.0.0.1:43147`. Stops if `DATABASE_URL`, `BETTER_AUTH_SECRET`, or `BETTER_AUTH_URL` is missing. |
+| `npm run start:standalone` | Same as `npm start` |
 | `npm run admin:ensure` | Used by the production build. Creates the first admin from environment variables when none exists, and can reset a locked-out admin authenticator. |
-
-`next start` warns that this app uses a standalone build. For a production-like local start, use `npm run start:standalone` after `npm run build`.
 
 ## Tests
 
@@ -109,7 +107,7 @@ Copy `.env.example` to `.env` for local work. Do not commit `.env`.
 | `DATABASE_URL` | MariaDB or MySQL connection string. Use `127.0.0.1`, not `localhost`. |
 | `TEST_DATABASE_URL` | Database used by `npm test` |
 | `BETTER_AUTH_SECRET` | Long random secret for sign-in sessions. Use at least 32 characters. |
-| `BETTER_AUTH_URL` | Public URL of the app. Local default in `.env.example` is `http://127.0.0.1:43147`. |
+| `BETTER_AUTH_URL` | Public URL of the app. Required for build and start. Local value in `.env.example` is `http://127.0.0.1:43147`. There is no fallback if this is missing. |
 | `APP_TIMEZONE` | Company timezone for dates on screen. Defaults to `Europe/Vilnius`. Stored times stay UTC. |
 | `ADMIN_EMAIL` | Production build: email of the first admin |
 | `ADMIN_INITIAL_PASSWORD` | Production build: temporary password for the first admin, at least 8 characters |

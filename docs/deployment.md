@@ -15,7 +15,7 @@ Hostinger changes its screens from time to time. If a button name on your screen
 
 Buying the plan and clicking through Hostinger is your part. This guide does not buy hosting for you.
 
-The production build creates the database tables and, when no admin exists yet, the first admin. It never loads sample data. You do not type npm commands on the server.
+The production build creates the database tables and, when no admin exists yet, the first admin. It never loads sample data. You do not type npm commands on the server. The build and the running app stop if `DATABASE_URL`, `BETTER_AUTH_SECRET`, or `BETTER_AUTH_URL` is missing.
 
 ## Before you start
 
@@ -179,7 +179,9 @@ After you save variables on a site that is already live:
 - Hostinger’s environment-variable reference says saving redeploys the app. See [Environment variables](https://docs.hostinger.com/node.js/environment-variables).
 - Another Hostinger page says database passwords and other runtime values apply after a **Restart**, and that a redeploy is needed only for values used during the build. See [How to edit environment variables after deployment](https://www.hostinger.com/support/how-to-edit-or-add-environment-variables-after-deployment/).
 
-`BETTER_AUTH_URL` is used during the build. After you change it, click **Redeploy**. If some other value still looks old, open the website dashboard, open the three-dot menu next to **Redeploy**, and choose **Restart**. If that is not enough, click **Redeploy**.
+`BETTER_AUTH_URL` is used during the build. The build stores that public host so saving records still works if Hostinger’s proxy forwards an internal host name. After you change the public address, click **Redeploy**. If some other value still looks old, open the website dashboard, open the three-dot menu next to **Redeploy**, and choose **Restart**. If that is not enough, click **Redeploy**.
+
+If `DATABASE_URL`, `BETTER_AUTH_SECRET`, or `BETTER_AUTH_URL` is missing, the build or the start stops and names the missing setting. The app does not fall back to a local address.
 
 ## 6. First deploy: tables and the first admin
 
@@ -191,7 +193,7 @@ What the production build does, in order:
 
 1. `db:migrate` creates or updates the tables. It is safe to run on every deploy. A later deploy leaves existing records in place.
 2. `admin:ensure` creates the first admin only when no admin exists and both `ADMIN_EMAIL` and `ADMIN_INITIAL_PASSWORD` are set. If an admin already exists, the build leaves that admin unchanged.
-3. `next build --webpack` builds the website.
+3. `next build --webpack` builds the website. This step needs `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL`.
 
 The build does not run `db:seed`. Sample data is never loaded in production.
 
@@ -385,7 +387,8 @@ Remove the allowed IP when the outside work is finished. Anyone who has the pass
 - Whether a temporary `hostingersite.com` Node.js address is served over HTTPS. Hostinger’s SSL page says free subdomains do not support SSL certificates.
 - Whether Hostinger sets `NODE_ENV` during the managed build.
 - Whether saving environment variables always redeploys, or only needs a restart. Hostinger’s own pages differ. After changing `BETTER_AUTH_URL`, redeploy.
-- Whether Hostinger’s proxy makes the browser address and the forwarded host the same. Redeploy after changing the public address.
+- Whether Hostinger’s proxy forwards the public host, an internal host, or both. A local HTTPS rehearsal with an internal Host worked both when `X-Forwarded-Host` was the public address and when that header was absent, because the build allows saves from the `BETTER_AUTH_URL` host. Redeploy after changing the public address.
+- Whether Hostinger overwrites `X-Real-IP` and `X-Forwarded-For`. Login limits use those headers. If a visitor can supply them, the visitor can change the address used for the limit.
 - The exact MariaDB version on your server. Check it in phpMyAdmin with `SELECT VERSION();` if a database error mentions the version.
 - A Node.js-specific backup restore procedure. Hostinger’s restore guide is written mainly around website files and WordPress.
 - Whether `node` can be run in the SSH terminal. Hostinger’s Node.js deploy FAQ says npm commands cannot be run through SSH. This app does not need that.
