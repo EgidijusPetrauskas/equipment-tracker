@@ -5,6 +5,7 @@ import {
   check,
   datetime,
   decimal,
+  foreignKey,
   index,
   int,
   mysqlEnum,
@@ -243,8 +244,13 @@ export const movements = mysqlTable(
     index("movements_from_location_idx").on(table.fromLocationId),
     index("movements_to_location_idx").on(table.toLocationId),
     index("movements_employee_idx").on(table.employeeId),
-    index("movements_corrects_idx").on(table.correctsMovementId),
+    uniqueIndex("movements_one_correction_uidx").on(table.correctsMovementId),
     index("movements_type_effective_idx").on(table.type, table.effectiveAt),
+    foreignKey({
+      name: "movements_corrects_movement_id_movements_id_fk",
+      columns: [table.correctsMovementId],
+      foreignColumns: [table.id],
+    }).onDelete("restrict"),
     check("movements_quantity_positive", sql`${table.quantity} > 0`),
     check(
       "movements_receive_from_empty",

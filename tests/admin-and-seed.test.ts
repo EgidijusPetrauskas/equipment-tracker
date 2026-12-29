@@ -15,6 +15,7 @@ describe("first admin and sample data", () => {
     });
     pool = mysql.createPool({ uri: databaseUrl, timezone: "Z", connectionLimit: 2 });
     await pool.query("delete from activity_log");
+    await pool.query("delete from movements where type = 'correction'");
     await pool.query("delete from movements");
     await pool.query("delete from items");
     await pool.query("delete from employees");
