@@ -518,16 +518,18 @@ export function MoveFlow({
             />
           </div>
 
-          <Button
-            type="button"
-            className="h-12 text-base"
-            disabled={pending}
-            onClick={() => {
-              void confirm();
-            }}
-          >
-            {pending ? "Saving…" : "Confirm handover"}
-          </Button>
+          <div className="sticky bottom-32 z-10 bg-background/95 py-2 backdrop-blur md:bottom-4">
+            <Button
+              type="button"
+              className="h-12 w-full text-base"
+              disabled={pending}
+              onClick={() => {
+                void confirm();
+              }}
+            >
+              {pending ? "Saving…" : "Confirm handover"}
+            </Button>
+          </div>
         </div>
       ) : null}
 
