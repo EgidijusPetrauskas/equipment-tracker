@@ -1,12 +1,26 @@
-import { StubPage } from "@/components/stub-page";
-import { requireAppPage } from "@/lib/session";
+import { Suspense } from "react";
+import { HomeScreen } from "@/components/home-screen";
+import { ScreenSkeleton } from "@/components/screen-skeleton";
 
-export default async function HomePage() {
-  await requireAppPage();
+export default function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string | string[] }>;
+}) {
   return (
-    <StubPage
-      title="Home"
-      description="Search equipment, start a move, and review recent handovers."
-    />
+    <Suspense fallback={<ScreenSkeleton title="Home" />}>
+      <HomePageContent searchParams={searchParams} />
+    </Suspense>
   );
+}
+
+async function HomePageContent({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string | string[] }>;
+}) {
+  const params = await searchParams;
+  const raw = params.q;
+  const query = Array.isArray(raw) ? (raw[0] ?? "") : (raw ?? "");
+  return <HomeScreen query={query} />;
 }
