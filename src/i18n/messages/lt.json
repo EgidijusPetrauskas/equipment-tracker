@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Įrangos apskaita",
-    "description": "Įrašykite įrangos judėjimus ir matykite, kur kas buvo bet kurią dieną.",
+    "description": "Įrašykite įrangos judėjimus ir remontus ir matykite, kur kas buvo pasirinktą mėnesį.",
     "tagline": "Sandėlis ir objektai"
   },
   "language": {
@@ -80,7 +80,7 @@
   },
   "status": {
     "equipment": {
-      "ended": "Nurašyta",
+      "ended": "Nurašyta (senas įrašas)",
       "unset": "Vieta nenurodyta"
     },
     "employee": {
@@ -94,14 +94,18 @@
       "move": "Perkelta",
       "return": "Grąžinta į sandėlį",
       "use": "Nurašyta",
-      "correction": "Taisymas"
+      "correction": "Taisymas",
+      "repair": "Perduota remontuoti",
+      "repair_done": "Grįžo iš remonto"
     },
     "employee": {
       "receive": "Nurodyta vieta",
       "move": "Perkelta",
       "return": "Perkelta",
       "use": "Nebedirba",
-      "correction": "Taisymas"
+      "correction": "Taisymas",
+      "repair": "Perduota remontuoti",
+      "repair_done": "Grįžo iš remonto"
     }
   },
   "validation": {
@@ -316,7 +320,9 @@
       "movement.return": "įrašė grąžinimą",
       "movement.use": "įrašė nurašymą",
       "movement.correct": "ištaisė judėjimą",
-      "movement.correction": "ištaisė judėjimą"
+      "movement.correction": "ištaisė judėjimą",
+      "movement.repair": "įrašė remontą",
+      "movement.repair_done": "įrašė grįžimą iš remonto"
     }
   },
   "subjects": {
@@ -338,12 +344,13 @@
       "backToList": "Grįžti į įrangą",
       "failedTitle": "Įrangos įkelti nepavyko",
       "archiveTitle": "Archyvuoti šią įrangą?",
-      "archiveText": "Įranga liks istorijoje ir ataskaitose, bet sąraše nebus rodoma ir jos nebus galima perkelti, kol neatkursite.",
+      "archiveText": "Įranga liks istorijoje ir ataskaitose, bet sąraše nebus rodoma ir jos nebus galima perkelti, kol neatkursite. Įrangą galima archyvuoti tik iš sandėlio.",
       "restoreTitle": "Atkurti šią įrangą?",
       "restoreText": "Ji vėl bus rodoma sąraše.",
-      "end": "Nurašyti",
       "unsetText": "Šios įrangos vieta dar nenurodyta.",
-      "endedText": "Ši įranga nurašyta, todėl jos niekur nėra."
+      "endedText": "Sename įraše nurodyta, kad ši įranga nurašyta, todėl jos niekur nėra. Jei norite ją vėl naudoti, nurodykite vietą.",
+      "sendToRepair": "Perduoti remontuoti",
+      "backFromRepair": "Grįžo iš remonto"
     },
     "employee": {
       "title": "Darbuotojai",
@@ -409,7 +416,9 @@
     "noEquipmentNow": "Šiuo metu darbuotojas įrangos neturi.",
     "equipmentBefore": "Anksčiau turėta įranga",
     "noEquipmentBefore": "Anksčiau įrangos neturėjo.",
-    "period": "{from} – {until}"
+    "period": "{from} – {until}",
+    "inRepair": "Remontuojama",
+    "inRepairSince": "Remontuojama nuo {when}. Įranga lieka savo vietoje, kol nepažymėsite, kad ji grįžo."
   },
   "history": {
     "routeFrom": "{from} → {to}",
@@ -498,13 +507,16 @@
         "receive": "Nurodyti vietą",
         "move": "Perkelti",
         "return": "Grąžinti",
-        "use": "Nurašyti"
+        "repair": "Remontuoti",
+        "repair_done": "Grįžo iš remonto"
       },
       "employee": {
         "receive": "Nurodyti vietą",
         "move": "Perkelti",
         "return": "Perkelti",
-        "use": "Nebedirba"
+        "use": "Nebedirba",
+        "repair": "Remontuoti",
+        "repair_done": "Grįžo iš remonto"
       }
     },
     "where": "Į kur?",
@@ -523,7 +535,10 @@
     "another": "Perkelti dar",
     "noAccessTitle": "Judėjimų įrašyti negalite",
     "loadFailedTitle": "Perkėlimo puslapio įkelti nepavyko",
-    "loadFailedText": "Įkelkite puslapį iš naujo. Jei klaida kartojasi, praneškite administratoriui."
+    "loadFailedText": "Įkelkite puslapį iš naujo. Jei klaida kartojasi, praneškite administratoriui.",
+    "staysAt": "Lieka",
+    "repairKeepsPlace": "Įranga lieka savo vietoje ir pas tą patį darbuotoją, kol nepažymėsite, kad ji grįžo.",
+    "savedRepair": "{name} lieka čia: „{place}“."
   },
   "notices": {
     "keepsEquipmentTitle": {
@@ -538,34 +553,35 @@
   },
   "reports": {
     "title": "Ataskaitos",
-    "intro": "Pasirinkite dieną ir matykite, kur buvo įranga ir darbuotojai. Tą patį galite atsisiųsti „Excel“ formatu.",
-    "date": "Kur buvo šią dieną",
-    "dateHelp": "Rodoma, kur kas buvo šios dienos pabaigoje.",
-    "from": "Judėjimai nuo",
-    "to": "Judėjimai iki",
-    "searchPlaceholder": "Pavadinimas, vardas, numeris",
+    "intro": "Pasirinkite mėnesį ir matykite, kur kiekviena įranga buvo kiekvienos dienos pabaigoje ir kiek dienų ji buvo kiekvienoje vietoje.",
+    "month": "Mėnuo",
+    "monthHelp": "Kiekvienai šio mėnesio dienai skirta viena eilutė. Būsimos dienos lieka tuščios.",
     "location": "Vieta",
     "allLocations": "Visos vietos",
-    "employee": "Darbuotojas",
-    "allEmployees": "Visi darbuotojai",
+    "equipment": "Įranga",
+    "equipmentPlaceholder": "Pavadinimas arba numeris",
+    "view": "Rodyti",
+    "viewEquipment": "Įrangą",
+    "viewRepairs": "Tik remontus",
+    "viewEmployees": "Darbuotojus",
     "show": "Rodyti ataskaitą",
     "download": "Atsisiųsti „Excel“",
-    "equipmentOn": "Įranga {date}",
-    "equipmentText": "Po vieną eilutę kiekvienam įrangos vienetui, kuris buvo sandėlyje arba objekte.",
-    "employeesOn": "Darbuotojai {date}",
-    "employeesText": "Po vieną eilutę kiekvienam darbuotojui, kuriam buvo nurodyta vieta.",
-    "movementsBetween": "Judėjimai nuo {from} iki {to}",
-    "movementsText": "Įranga ir darbuotojai kartu, su taisymais ir įrašymo datomis.",
-    "noEquipmentTitle": "Tą dieną įrangos niekur nebuvo",
-    "noEmployeesTitle": "Tą dieną darbuotojų niekur nebuvo",
-    "noMovementsTitle": "Šiuo laikotarpiu judėjimų nebuvo",
-    "emptyText": "Pasirinkite kitas datas arba išvalykite filtrus.",
-    "happened": "Įvyko",
-    "entered": "Įrašyta",
-    "what": "Įranga arba darbuotojas",
-    "handedTo": "Kam perduota",
-    "route": "Iš kur ir į kur",
-    "type": "Veiksmas",
+    "daysTitle": "Kur kiekviena įranga buvo {month}",
+    "daysText": "Kiekviename langelyje nurodyta vieta tos dienos pabaigoje. Jei tą dieną įranga buvo remontuojama, nurodoma vieta ir „Remontuojama“.",
+    "daysEmployeeTitle": "Kur kiekvienas darbuotojas buvo {month}",
+    "daysEmployeeText": "Kiekviename langelyje nurodyta vieta tos dienos pabaigoje.",
+    "countsTitle": "Dienos kiekvienoje vietoje, {month}",
+    "countsText": "Dienos skaičiuojamos pagal vietą kiekvienos dienos pabaigoje. Remonto dienos taip pat įskaičiuotos į vietų stulpelius.",
+    "day": "Diena",
+    "repairDays": "Remonto dienos",
+    "inRepairMark": "Remontuojama",
+    "cell": "{site} · Remontuojama",
+    "noEquipmentTitle": "Šį mėnesį įrangos niekur nebuvo",
+    "noEmployeesTitle": "Šį mėnesį darbuotojų niekur nebuvo",
+    "noRepairsTitle": "Šį mėnesį jokia įranga nebuvo remontuojama",
+    "emptyText": "Pasirinkite kitą mėnesį arba išvalykite filtrus.",
+    "columnsPager": "Stulpeliai: {page} puslapis iš {pages}. Iš viso: {total}. „Excel“ faile yra visi stulpeliai.",
+    "rowsPager": "Eilutės: {page} puslapis iš {pages}. Iš viso: {total}. „Excel“ faile yra visos eilutės.",
     "unavailable": "Ataskaitos neprieinamos",
     "checkFilters": "Patikrinkite ataskaitos filtrus",
     "failedTitle": "Ataskaitos įkelti nepavyko",
@@ -573,46 +589,22 @@
     "loading": "Įkeliama ataskaita…"
   },
   "excel": {
-    "fileName": "iranga-ir-darbuotojai-{date}-judejimai-{from}-iki-{to}.xlsx",
-    "equipmentSheet": "Įranga pasirinktą dieną",
-    "employeeSheet": "Darbuotojai pasirinktą dieną",
-    "movementSheet": "Judėjimai",
-    "equipmentColumns": {
-      "inventoryNumber": "Inventorinis numeris",
-      "name": "Pavadinimas",
-      "serialNumber": "Serijos numeris",
-      "site": "Vieta",
-      "employee": "Darbuotojas",
-      "lastMoved": "Paskutinis judėjimas",
-      "purchaseValue": "Įsigijimo vertė"
+    "fileName": {
+      "equipment": "iranga-{month}.xlsx",
+      "repairs": "remontai-{month}.xlsx",
+      "employees": "darbuotojai-{month}.xlsx"
     },
-    "employeeColumns": {
-      "name": "Vardas ir pavardė",
-      "phone": "Telefonas",
-      "site": "Vieta",
-      "lastMoved": "Paskutinis judėjimas"
-    },
-    "movementColumns": {
-      "type": "Veiksmas",
-      "subject": "Įranga ar darbuotojas",
-      "inventoryNumber": "Inventorinis numeris",
-      "name": "Pavadinimas arba vardas",
-      "from": "Iš kur",
-      "to": "Į kur",
-      "employee": "Kam perduota",
-      "happenedAt": "Įvyko",
-      "enteredAt": "Įrašyta",
-      "enteredBy": "Įrašė",
-      "corrects": "Taiso įrašą",
-      "note": "Pastaba"
-    },
-    "subject": {
-      "equipment": "Įranga",
-      "employee": "Darbuotojas"
-    },
-    "title": "Įranga ir darbuotojai {date}",
-    "period": "Judėjimai nuo {from} iki {to}",
-    "description": "Įranga ir darbuotojai {date} dienos pabaigoje ({timeZone}). Judėjimai nuo {from} iki {to}."
+    "daysSheet": "Dienos",
+    "countsSheet": "Dienos pagal vietas",
+    "employeeDaysSheet": "Darbuotojų dienos",
+    "dayColumn": "Diena",
+    "equipmentColumn": "Įranga",
+    "employeeColumn": "Darbuotojas",
+    "repairDays": "Remonto dienos",
+    "title": "Įranga ir darbuotojai, {month}",
+    "repairsTitle": "Remontai, {month}",
+    "employeesTitle": "Darbuotojai, {month}",
+    "description": "Kur kiekvienas buvo kiekvienos {month} dienos pabaigoje ({timeZone})."
   },
   "upgrade": {
     "amountsStopped": "Duomenų bazė neatnaujinta. Niekas nepakeista ir neištrinta.",
@@ -633,11 +625,9 @@
     "siteName": "Objekto pavadinimas",
     "address": "Adresas",
     "note": "Pastaba",
-    "reportDate": "Kur buvo šią dieną",
-    "periodStart": "Judėjimai nuo",
-    "periodEnd": "Judėjimai iki",
     "reportSite": "Vieta",
-    "reportEmployee": "Darbuotojas"
+    "reportMonth": "Mėnuo",
+    "reportView": "Rodyti"
   },
   "errors": {
     "unexpected": "Įvyko klaida. Bandykite dar kartą.",
@@ -668,7 +658,7 @@
     "restoreSiteFirst": "Prieš redaguodami atkurkite objektą iš archyvo.",
     "alreadyArchived": "Šis įrašas jau archyve.",
     "alreadyActive": "Šis įrašas jau atkurtas.",
-    "equipmentStillPlaced": "{name} dar yra čia: „{place}“. Prieš archyvuodami nurašykite.",
+    "equipmentStillPlaced": "{name} dar yra čia: „{place}“. Prieš archyvuodami grąžinkite ją į sandėlį.",
     "employeeHasEquipment": "{name} dar turi įrangos: {items}. Prieš archyvuodami ją grąžinkite arba perduokite kitam.",
     "employeeHasMoreEquipment": "{name} dar turi įrangos: {items} ir dar {more}. Prieš archyvuodami ją grąžinkite arba perduokite kitam.",
     "warehouseNotArchivable": "Sandėlio archyvuoti negalima. Jame laikoma ir į jį grąžinama įranga.",
@@ -684,7 +674,6 @@
     "employeeRequired": "Pasirinkite darbuotoją.",
     "sourceRequired": "Nenurodyta dabartinė vieta.",
     "destinationRequired": "Pasirinkite vietą.",
-    "movementTypeInvalid": "Pasirinkite, ką norite padaryti.",
     "futureDate": "Data negali būti ateityje.",
     "recordArchived": "{name} yra archyve. Pirmiausia atkurkite.",
     "employeeHasNoHolder": "Darbuotojo negalima perduoti kitam darbuotojui.",
@@ -698,15 +687,20 @@
     "alreadyPlaced": "{name} {when} jau buvo čia: „{actual}“. Naudokite „Perkelti“.",
     "alreadyPlacedUnknown": "{name} {when} jau turėjo nurodytą vietą. Naudokite „Perkelti“.",
     "laterMovement": "Tai nesutampa su vėlesniu judėjimu: {name}, {when}. Pirmiausia ištaisykite jį.",
+    "movementTypeInvalid": "Pasirinkite tinkamą judėjimo rūšį.",
     "requestIdMissing": "Išsaugoti nepavyko. Įkelkite puslapį iš naujo ir bandykite dar kartą.",
     "moveSaving": "Šis judėjimas jau išsaugomas. Šiek tiek palaukite.",
     "moveNotSaved": "Judėjimo išsaugoti nepavyko. Bandykite dar kartą.",
-    "reportDateInvalid": "Lauke „{field}“ pasirinkite tinkamą datą.",
     "reportChoiceInvalid": "Lauke „{field}“ pasirinkite reikšmę iš sąrašo.",
-    "reportPeriodOrder": "Laikotarpio pradžia negali būti vėlesnė už pabaigą.",
-    "reportSearchTooLong": "Per ilga paieška. Daugiausia ženklų: {max}.",
     "reportFiltersUnreadable": "Ataskaitos filtrų perskaityti nepavyko.",
-    "excelFailed": "„Excel“ failo sukurti nepavyko."
+    "excelFailed": "„Excel“ failo sukurti nepavyko.",
+    "equipmentInRepair": "{name} remontuojama. Prieš archyvuodami pažymėkite, kad ji grįžo iš remonto.",
+    "alreadyInRepair": "{name} {when} jau buvo remontuojama.",
+    "notInRepair": "{name} {when} nebuvo remontuojama.",
+    "laterRepair": "Tai nesutampa su vėlesniu remonto įrašu: {name}, {when}. Pirmiausia ištaisykite jį.",
+    "repairNeedsPlace": "{name} nėra jokioje vietoje, todėl jos negalima perduoti remontuoti.",
+    "reportMonthInvalid": "Pasirinkite tinkamą mėnesį.",
+    "reportEquipmentSearchTooLong": "Per ilga įrangos paieška. Daugiausia ženklų: {max}."
   },
   "authErrors": {
     "INVALID_EMAIL_OR_PASSWORD": "Neteisingas el. paštas arba slaptažodis.",

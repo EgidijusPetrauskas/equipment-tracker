@@ -130,7 +130,11 @@ describe("language choice", () => {
       "Žana",
     ]);
     const options = await loadReportFilterOptions();
-    expect(options.employees.map((row) => row.name)).toEqual(all.rows.map((row) => row.name));
+    expect(options.locations.map((row) => row.name)).toEqual([
+      "Kaunas fit-out",
+      "Main warehouse",
+      "Vilnius office renovation",
+    ]);
     for (const search of ["sarunas", "ŠARŪNAS", "šarūn"]) {
       const found = await pagePlacements("employee", { search });
       expect(found.rows.map((row) => row.name)).toEqual(["Šarūnas"]);

@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Equipment Tracker",
-    "description": "Record equipment movements and see where everything was on any date.",
+    "description": "Record equipment movements and repairs, and see where everything was in a chosen month.",
     "tagline": "Warehouse and sites"
   },
   "language": {
@@ -80,7 +80,7 @@
   },
   "status": {
     "equipment": {
-      "ended": "Written off",
+      "ended": "Written off (old record)",
       "unset": "No site set"
     },
     "employee": {
@@ -94,14 +94,18 @@
       "move": "Moved",
       "return": "Returned to warehouse",
       "use": "Written off",
-      "correction": "Correction"
+      "correction": "Correction",
+      "repair": "Sent to repair",
+      "repair_done": "Back from repair"
     },
     "employee": {
       "receive": "Set to a site",
       "move": "Moved",
       "return": "Moved",
       "use": "Left the company",
-      "correction": "Correction"
+      "correction": "Correction",
+      "repair": "Sent to repair",
+      "repair_done": "Back from repair"
     }
   },
   "validation": {
@@ -316,7 +320,9 @@
       "movement.return": "recorded a return",
       "movement.use": "recorded a use",
       "movement.correct": "recorded a correction",
-      "movement.correction": "recorded a correction"
+      "movement.correction": "recorded a correction",
+      "movement.repair": "recorded a repair",
+      "movement.repair_done": "recorded a return from repair"
     }
   },
   "subjects": {
@@ -338,12 +344,13 @@
       "backToList": "Back to equipment",
       "failedTitle": "Equipment could not be loaded",
       "archiveTitle": "Archive this item?",
-      "archiveText": "It stays in the history and in reports, but it leaves the active list and cannot be moved until it is restored.",
+      "archiveText": "It stays in the history and in reports, but it leaves the active list and cannot be moved until it is restored. Equipment can be archived only from the warehouse.",
       "restoreTitle": "Restore this item?",
       "restoreText": "It will be in the active list again.",
-      "end": "Write off",
       "unsetText": "This item has not been set to a site yet.",
-      "endedText": "This item was written off, so it is not at any site."
+      "endedText": "An old record says this item was written off, so it is not at any site. Set it to a site to use it again.",
+      "sendToRepair": "Send to repair",
+      "backFromRepair": "Back from repair"
     },
     "employee": {
       "title": "Employees",
@@ -409,7 +416,9 @@
     "noEquipmentNow": "This employee has no equipment now.",
     "equipmentBefore": "Equipment they had before",
     "noEquipmentBefore": "No equipment from before.",
-    "period": "{from} to {until}"
+    "period": "{from} to {until}",
+    "inRepair": "In repair",
+    "inRepairSince": "In repair since {when}. It stays at its site until it is marked back."
   },
   "history": {
     "routeFrom": "{from} → {to}",
@@ -498,13 +507,16 @@
         "receive": "Set to a site",
         "move": "Move",
         "return": "Return",
-        "use": "Write off"
+        "repair": "To repair",
+        "repair_done": "Back from repair"
       },
       "employee": {
         "receive": "Set to a site",
         "move": "Move",
         "return": "Move",
-        "use": "Left"
+        "use": "Left",
+        "repair": "To repair",
+        "repair_done": "Back from repair"
       }
     },
     "where": "Where to?",
@@ -523,7 +535,10 @@
     "another": "Move another",
     "noAccessTitle": "You cannot record a move",
     "loadFailedTitle": "The move screen could not be loaded",
-    "loadFailedText": "Refresh the page. If this keeps happening, check the database connection."
+    "loadFailedText": "Refresh the page. If this keeps happening, check the database connection.",
+    "staysAt": "Stays at",
+    "repairKeepsPlace": "It stays at its site, and with its employee, until it is marked back.",
+    "savedRepair": "{name} stays at {place}."
   },
   "notices": {
     "keepsEquipmentTitle": {
@@ -538,34 +553,35 @@
   },
   "reports": {
     "title": "Reports",
-    "intro": "Pick a date to see where equipment and employees were, then download the same view as Excel.",
-    "date": "Where on date",
-    "dateHelp": "Shows where everything was at the end of this day.",
-    "from": "Movements from",
-    "to": "Movements to",
-    "searchPlaceholder": "Name, number, serial, phone",
+    "intro": "Pick a month to see where each piece of equipment was at the end of every day, and how many days it spent at each site.",
+    "month": "Month",
+    "monthHelp": "One row for each day of this month. Future days stay empty.",
     "location": "Site",
     "allLocations": "All sites",
-    "employee": "Employee",
-    "allEmployees": "All employees",
+    "equipment": "Equipment",
+    "equipmentPlaceholder": "Name, number or serial",
+    "view": "Show",
+    "viewEquipment": "Equipment",
+    "viewRepairs": "Repairs only",
+    "viewEmployees": "Employees",
     "show": "Show report",
     "download": "Download Excel",
-    "equipmentOn": "Equipment on {date}",
-    "equipmentText": "One row for each item that was in the warehouse or at a site.",
-    "employeesOn": "Employees on {date}",
-    "employeesText": "One row for each employee who was set to a site.",
-    "movementsBetween": "Movements from {from} to {to}",
-    "movementsText": "Equipment and employees together, with corrections and the date each one was entered.",
-    "noEquipmentTitle": "No equipment on this date",
-    "noEmployeesTitle": "No employees on this date",
-    "noMovementsTitle": "No movements in this period",
-    "emptyText": "Try other dates, or clear the filters.",
-    "happened": "Happened",
-    "entered": "Entered",
-    "what": "Equipment or employee",
-    "handedTo": "Employee",
-    "route": "From and to",
-    "type": "Type",
+    "daysTitle": "Where each item was in {month}",
+    "daysText": "Each cell is the site at the end of that day. A day in repair shows the site and In repair.",
+    "daysEmployeeTitle": "Where each employee was in {month}",
+    "daysEmployeeText": "Each cell is the site at the end of that day.",
+    "countsTitle": "Days at each site in {month}",
+    "countsText": "Days are counted by the site at the end of each day. Repair days are counted in the site columns too.",
+    "day": "Day",
+    "repairDays": "Repair days",
+    "inRepairMark": "In repair",
+    "cell": "{site} · In repair",
+    "noEquipmentTitle": "No equipment in this month",
+    "noEmployeesTitle": "No employees in this month",
+    "noRepairsTitle": "No equipment was in repair in this month",
+    "emptyText": "Try another month, or clear the filters.",
+    "columnsPager": "Columns {page} of {pages}. {total} in total. The Excel file has every column.",
+    "rowsPager": "Rows {page} of {pages}. {total} in total. The Excel file has every row.",
     "unavailable": "Reports unavailable",
     "checkFilters": "Check the report filters",
     "failedTitle": "The report could not be loaded",
@@ -573,46 +589,22 @@
     "loading": "Loading the report…"
   },
   "excel": {
-    "fileName": "equipment-and-employees-{date}-movements-{from}-to-{to}.xlsx",
-    "equipmentSheet": "Equipment on date",
-    "employeeSheet": "Employees on date",
-    "movementSheet": "Movements",
-    "equipmentColumns": {
-      "inventoryNumber": "Inventory number",
-      "name": "Name",
-      "serialNumber": "Serial number",
-      "site": "Site",
-      "employee": "Employee",
-      "lastMoved": "Last moved",
-      "purchaseValue": "Purchase value"
+    "fileName": {
+      "equipment": "equipment-month-{month}.xlsx",
+      "repairs": "equipment-repairs-{month}.xlsx",
+      "employees": "equipment-employees-{month}.xlsx"
     },
-    "employeeColumns": {
-      "name": "Name",
-      "phone": "Phone",
-      "site": "Site",
-      "lastMoved": "Last moved"
-    },
-    "movementColumns": {
-      "type": "Type",
-      "subject": "Equipment or employee",
-      "inventoryNumber": "Inventory number",
-      "name": "Name",
-      "from": "From",
-      "to": "To",
-      "employee": "Employee",
-      "happenedAt": "Happened at",
-      "enteredAt": "Entered at",
-      "enteredBy": "Entered by",
-      "corrects": "Corrects",
-      "note": "Note"
-    },
-    "subject": {
-      "equipment": "Equipment",
-      "employee": "Employee"
-    },
-    "title": "Equipment and employees on {date}",
-    "period": "Movements from {from} to {to}",
-    "description": "Equipment and employees at the end of {date} in {timeZone}. Movements from {from} to {to}."
+    "daysSheet": "Days",
+    "countsSheet": "Days per site",
+    "employeeDaysSheet": "Employee days",
+    "dayColumn": "Day",
+    "equipmentColumn": "Equipment",
+    "employeeColumn": "Employee",
+    "repairDays": "Repair days",
+    "title": "Equipment and employees in {month}",
+    "repairsTitle": "Repairs in {month}",
+    "employeesTitle": "Employees in {month}",
+    "description": "Where each one was at the end of every day in {month}, in {timeZone}."
   },
   "upgrade": {
     "amountsStopped": "The database was not updated. Nothing was changed or deleted.",
@@ -633,11 +625,9 @@
     "siteName": "Site name",
     "address": "Address",
     "note": "Note",
-    "reportDate": "date",
-    "periodStart": "period start",
-    "periodEnd": "period end",
     "reportSite": "site",
-    "reportEmployee": "employee"
+    "reportMonth": "month",
+    "reportView": "view"
   },
   "errors": {
     "unexpected": "Something went wrong. Try again.",
@@ -668,7 +658,7 @@
     "restoreSiteFirst": "Restore this site before editing it.",
     "alreadyArchived": "This is already archived.",
     "alreadyActive": "This is already active.",
-    "equipmentStillPlaced": "{name} is still set to {place}. Write it off before archiving it.",
+    "equipmentStillPlaced": "{name} is still set to {place}. Return it to the warehouse before archiving it.",
     "employeeHasEquipment": "{name} still has equipment: {items}. Return it or give it to someone else before archiving.",
     "employeeHasMoreEquipment": "{name} still has equipment: {items} and {more} more. Return it or give it to someone else before archiving.",
     "warehouseNotArchivable": "The warehouse cannot be archived. Equipment is kept and returned there.",
@@ -684,7 +674,6 @@
     "employeeRequired": "Choose an employee.",
     "sourceRequired": "The current site is missing.",
     "destinationRequired": "Choose a site.",
-    "movementTypeInvalid": "Choose what kind of move this is.",
     "futureDate": "The date cannot be in the future.",
     "recordArchived": "{name} is archived. Restore it first.",
     "employeeHasNoHolder": "An employee cannot be handed to another employee.",
@@ -698,15 +687,20 @@
     "alreadyPlaced": "{name} was already at {actual} on {when}. Use Move instead.",
     "alreadyPlacedUnknown": "{name} was already at a site on {when}. Use Move instead.",
     "laterMovement": "This does not fit with a later movement of {name} on {when}. Correct that one first.",
+    "movementTypeInvalid": "Choose a valid movement type.",
     "requestIdMissing": "This move is missing a request id.",
     "moveSaving": "This move is already being saved. Wait a moment.",
     "moveNotSaved": "The move could not be saved. Try again.",
-    "reportDateInvalid": "Choose a valid {field} in YYYY-MM-DD form.",
     "reportChoiceInvalid": "Choose a valid {field}.",
-    "reportPeriodOrder": "The period start must be on or before the period end.",
-    "reportSearchTooLong": "Search can be at most {max} characters.",
     "reportFiltersUnreadable": "The report filters could not be read.",
-    "excelFailed": "The Excel file could not be created."
+    "excelFailed": "The Excel file could not be created.",
+    "equipmentInRepair": "{name} is in repair. Mark it back from repair before archiving it.",
+    "alreadyInRepair": "{name} was already in repair on {when}.",
+    "notInRepair": "{name} was not in repair on {when}.",
+    "laterRepair": "This does not fit with a later repair record of {name} on {when}. Correct that one first.",
+    "repairNeedsPlace": "{name} is not at a site, so it cannot go to repair.",
+    "reportMonthInvalid": "Choose a valid month.",
+    "reportEquipmentSearchTooLong": "Equipment search can be at most {max} characters."
   },
   "authErrors": {
     "INVALID_EMAIL_OR_PASSWORD": "Invalid email or password.",

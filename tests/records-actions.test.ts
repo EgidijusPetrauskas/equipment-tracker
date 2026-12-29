@@ -256,21 +256,28 @@ describe("record server actions", () => {
     });
   });
 
-  it("archives equipment only after it is written off", async () => {
+  it("archives equipment from the warehouse, and not from a site or while in repair", async () => {
     asRole("manager", ids.manager);
     const { archiveSubjectAction, restoreSubjectAction } = await import("@/lib/subject-actions");
-    await place(item(ids.hammer), ids.warehouse);
+    await place(item(ids.hammer), ids.vilnius);
     expect(await archiveSubjectAction("equipment", ids.hammer)).toEqual({
       ok: false,
       error:
-        "Bosch rotary hammer is still set to Main warehouse. Write it off before archiving it.",
+        "Bosch rotary hammer is still set to Vilnius office renovation. Return it to the warehouse before archiving it.",
     });
-    await record("use", item(ids.hammer), ids.warehouse, null);
+    await record("return", item(ids.hammer), ids.vilnius, ids.warehouse);
+    await record("repair", item(ids.hammer), ids.warehouse, ids.warehouse);
+    expect(await archiveSubjectAction("equipment", ids.hammer)).toEqual({
+      ok: false,
+      error: "Bosch rotary hammer is in repair. Mark it back from repair before archiving it.",
+    });
+    await record("repair_done", item(ids.hammer), ids.warehouse, ids.warehouse);
     expect(await archiveSubjectAction("equipment", ids.hammer)).toMatchObject({ ok: true });
     expect(await restoreSubjectAction("equipment", ids.hammer)).toMatchObject({ ok: true });
     expect(await getPlacement("equipment", ids.hammer)).toMatchObject({
       archived: false,
-      status: "ended",
+      status: "placed",
+      locationId: ids.warehouse,
     });
   });
 

@@ -62,7 +62,11 @@ function MoveLinks({ t, row }: { t: Dictionary; row: PlacedRow }) {
         <MoveLink row={row} type="return" label={labels.returnToWarehouse} />
       ) : null}
       {row.subject === "equipment" ? (
-        <MoveLink row={row} type="use" label={t.subjects.equipment.end} />
+        row.inRepair ? (
+          <MoveLink row={row} type="repair_done" label={t.subjects.equipment.backFromRepair} />
+        ) : (
+          <MoveLink row={row} type="repair" label={t.subjects.equipment.sendToRepair} />
+        )
       ) : null}
     </>
   );
@@ -99,6 +103,11 @@ function WhereNow({ i18n: { t, dateTime }, row }: { i18n: I18n; row: PlacedRow }
       <p className="text-muted-foreground">
         {fill(t.records.since, { when: dateTime(row.lastMovedAt) })}
       </p>
+      {row.inRepair ? (
+        <p className="font-medium">
+          {fill(t.records.inRepairSince, { when: dateTime(row.repairSince) })}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -155,6 +164,7 @@ async function SubjectDetail({ subject, params, searchParams }: Props) {
           {row.status === "ended" ? (
             <Badge variant="secondary">{t.status[subject].ended}</Badge>
           ) : null}
+          {row.inRepair ? <Badge variant="secondary">{labels.inRepair}</Badge> : null}
         </div>
         <p className="text-sm text-muted-foreground">{facts.filter(Boolean).join(" · ")}</p>
       </div>

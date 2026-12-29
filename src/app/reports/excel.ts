@@ -4,16 +4,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import ExcelJS from "exceljs";
 import type { ReportQuery } from "@/app/reports/params";
-import type { I18n } from "@/i18n";
-import type { Locale } from "@/i18n/locale";
-import { fill } from "@/i18n/text";
-import { movementTypeLabel } from "@/lib/format";
 import { getAppTimezone } from "@/lib/env";
-import type { MovementRow, PlacedRow } from "@/lib/placements";
+import { cellLabel, formatMonth, type MonthReport } from "@/lib/month-report";
+import type { I18n } from "@/i18n";
+import { fill } from "@/i18n/text";
 
-const EURO_FORMATS: Record<Locale, string> = { lt: '#,##0.00 "€"', en: "€#,##0.00" };
-const DATE_TIME_FORMAT = "yyyy-mm-dd hh:mm";
-const HEADER_ROWS = [{ state: "frozen" as const, ySplit: 1 }];
+const DATE_FORMAT = "yyyy-mm-dd";
+const FROZEN_HEADER = [{ state: "frozen" as const, ySplit: 1, xSplit: 1 }];
 
 type ZonedParts = {
   year: number;
@@ -71,14 +68,7 @@ export function excelWallClock(
   if (!instant) return null;
   const parts = zonedParts(instant, timeZone);
   return new Date(
-    Date.UTC(
-      parts.year,
-      parts.month - 1,
-      parts.day,
-      parts.hour,
-      parts.minute,
-      parts.second,
-    ),
+    Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second),
   );
 }
 
@@ -96,131 +86,101 @@ export function excelSafeText(value: string | null | undefined): string {
   return value;
 }
 
-function euroValue(value: string | null): number | null {
-  if (value == null || value === "") return null;
-  const amount = Number(value);
-  return Number.isFinite(amount) ? amount : null;
+/** A calendar day as an Excel date, with no time of day. */
+export function excelCalendarDay(day: string): Date {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, date));
 }
 
-type CellValue = string | Date | number | null;
-
-/** One sheet of the file. `cells` returns the values in the order of `columns`. */
-type SheetPlan<Row> = {
-  name: string;
-  columns: Record<string, string>;
-  widths: readonly number[];
-  header: string;
-  cells: (row: Row) => CellValue[];
-};
+function writeText(cell: ExcelJS.Cell, value: string) {
+  cell.value = excelSafeText(value);
+}
 
 export type ReportWorkbookInput = {
   /** The language of whoever downloads the file. */
   i18n: I18n;
   query: ReportQuery;
-  equipment: PlacedRow[];
-  employees: PlacedRow[];
-  movements: AsyncIterable<MovementRow[]>;
+  report: MonthReport;
   timeZone?: string;
 };
 
-function writeCell(cell: ExcelJS.Cell, value: CellValue, euroFormat: string) {
-  if (typeof value === "string") {
-    cell.value = excelSafeText(value);
-    return;
-  }
-  cell.value = value;
-  if (value instanceof Date) cell.numFmt = DATE_TIME_FORMAT;
-  if (typeof value === "number") cell.numFmt = euroFormat;
-}
-
-async function writeSheet<Row>(
+async function writeDaysSheet(
   workbook: ExcelJS.stream.xlsx.WorkbookWriter,
-  plan: SheetPlan<Row>,
-  batches: Iterable<Row[]> | AsyncIterable<Row[]>,
-  euroFormat: string,
+  name: string,
+  firstColumn: string,
+  report: MonthReport,
+  t: I18n["t"],
 ) {
-  const headers = Object.values(plan.columns);
-  const sheet = workbook.addWorksheet(plan.name, { views: HEADER_ROWS });
+  const sheet = workbook.addWorksheet(name, { views: FROZEN_HEADER });
+  const headers = [firstColumn, ...report.subjects.map((subject) => subject.label)];
   sheet.columns = headers.map((header, index) => ({
-    header,
-    key: header,
-    width: plan.widths[index],
+    header: excelSafeText(header),
+    width: index === 0 ? 14 : 28,
   }));
   const headerRow = sheet.getRow(1);
   headerRow.font = { bold: true };
-  headerRow.alignment = { vertical: "middle" };
   headerRow.commit();
-  sheet.autoFilter = {
-    from: { row: 1, column: 1 },
-    to: { row: 1, column: headers.length },
-  };
-  sheet.headerFooter.oddHeader = plan.header;
-  sheet.headerFooter.oddFooter = "&R&P / &N";
 
-  for await (const rows of batches) {
-    for (const row of rows) {
-      const excelRow = sheet.addRow([]);
-      plan
-        .cells(row)
-        .forEach((value, index) => writeCell(excelRow.getCell(index + 1), value, euroFormat));
-      excelRow.commit();
-    }
-  }
+  report.days.forEach((day, dayIndex) => {
+    const row = sheet.addRow([]);
+    const dateCell = row.getCell(1);
+    dateCell.value = excelCalendarDay(day);
+    dateCell.numFmt = DATE_FORMAT;
+    report.subjects.forEach((_, subjectIndex) => {
+      const label = cellLabel(t, report.cells[dayIndex]?.[subjectIndex] ?? null);
+      if (label) writeText(row.getCell(subjectIndex + 2), label);
+    });
+    row.commit();
+  });
   sheet.commit();
 }
 
-/** Writes rows to disk as they arrive, so a large report does not have to fit in memory. */
+async function writeCountsSheet(
+  workbook: ExcelJS.stream.xlsx.WorkbookWriter,
+  report: MonthReport,
+  withRepair: boolean,
+  words: I18n["t"]["excel"],
+) {
+  const sheet = workbook.addWorksheet(words.countsSheet, { views: FROZEN_HEADER });
+  const headers = [
+    words.equipmentColumn,
+    ...report.sites.map((site) => site.name),
+    ...(withRepair ? [words.repairDays] : []),
+  ];
+  sheet.columns = headers.map((header, index) => ({
+    header: excelSafeText(header),
+    width: index === 0 ? 32 : 16,
+  }));
+  const headerRow = sheet.getRow(1);
+  headerRow.font = { bold: true };
+  headerRow.commit();
+
+  report.subjects.forEach((subject, subjectIndex) => {
+    const row = sheet.addRow([]);
+    writeText(row.getCell(1), subject.label);
+    report.sites.forEach((_, siteIndex) => {
+      const cell = row.getCell(siteIndex + 2);
+      cell.value = report.siteDays[subjectIndex]?.[siteIndex] ?? 0;
+      cell.numFmt = "0";
+    });
+    if (withRepair) {
+      const cell = row.getCell(report.sites.length + 2);
+      cell.value = report.repairDays[subjectIndex] ?? 0;
+      cell.numFmt = "0";
+    }
+    row.commit();
+  });
+  sheet.commit();
+}
+
+/** Writes the month tables to disk, so a large report does not have to fit in memory. */
 export async function createReportWorkbookFile(input: ReportWorkbookInput): Promise<string> {
-  const { query, i18n } = input;
+  const { query, report, i18n } = input;
   const { t } = i18n;
   const timeZone = input.timeZone ?? getAppTimezone();
-  const when = (value: Date | null) => excelWallClock(value, timeZone);
   const words = t.excel;
-
-  const period = fill(words.period, { from: query.from, to: query.to });
-
-  const equipmentSheet: SheetPlan<PlacedRow> = {
-    name: words.equipmentSheet,
-    columns: words.equipmentColumns,
-    widths: [18, 32, 18, 28, 22, 20, 16],
-    header: `&L${words.equipmentSheet}: ${query.date}&R${timeZone}`,
-    cells: (row) => [
-      row.inventoryNumber,
-      row.name,
-      row.serialNumber,
-      row.locationName,
-      row.holderName,
-      when(row.lastMovedAt),
-      euroValue(row.purchaseValue),
-    ],
-  };
-  const employeeSheet: SheetPlan<PlacedRow> = {
-    name: words.employeeSheet,
-    columns: words.employeeColumns,
-    widths: [32, 20, 28, 20],
-    header: `&L${words.employeeSheet}: ${query.date}&R${timeZone}`,
-    cells: (row) => [row.name, row.phone, row.locationName, when(row.lastMovedAt)],
-  };
-  const movementSheet: SheetPlan<MovementRow> = {
-    name: words.movementSheet,
-    columns: words.movementColumns,
-    widths: [22, 20, 18, 32, 28, 28, 22, 20, 20, 20, 38, 40],
-    header: `&L${period}&R${timeZone}`,
-    cells: (row) => [
-      movementTypeLabel(t, row.subject, row.type),
-      words.subject[row.subject],
-      row.inventoryNumber,
-      row.subjectName,
-      row.fromLocationName,
-      row.toLocationName,
-      row.employeeName,
-      when(row.effectiveAt),
-      when(row.recordedAt),
-      row.recordedByName,
-      row.correctsMovementId,
-      row.note,
-    ],
-  };
+  const monthLabel = formatMonth(query.month, i18n.locale === "lt" ? "lt-LT" : "en-GB");
+  const employees = query.view === "employees";
 
   const directory = await mkdtemp(join(tmpdir(), "equipment-report-"));
   const filePath = join(directory, "report.xlsx");
@@ -232,19 +192,20 @@ export async function createReportWorkbookFile(input: ReportWorkbookInput): Prom
     });
     workbook.creator = t.app.name;
     workbook.created = new Date();
-    workbook.title = fill(words.title, { date: query.date });
-    workbook.subject = period;
-    workbook.description = fill(words.description, {
-      date: query.date,
-      from: query.from,
-      to: query.to,
-      timeZone,
-    });
+    workbook.title =
+      query.view === "repairs"
+        ? fill(words.repairsTitle, { month: monthLabel })
+        : employees
+          ? fill(words.employeesTitle, { month: monthLabel })
+          : fill(words.title, { month: monthLabel });
+    workbook.description = fill(words.description, { month: monthLabel, timeZone });
 
-    const euroFormat = EURO_FORMATS[i18n.locale];
-    await writeSheet(workbook, equipmentSheet, [input.equipment], euroFormat);
-    await writeSheet(workbook, employeeSheet, [input.employees], euroFormat);
-    await writeSheet(workbook, movementSheet, input.movements, euroFormat);
+    if (employees) {
+      await writeDaysSheet(workbook, words.employeeDaysSheet, words.dayColumn, report, t);
+    } else {
+      await writeDaysSheet(workbook, words.daysSheet, words.dayColumn, report, t);
+      await writeCountsSheet(workbook, report, true, words);
+    }
     await workbook.commit();
     return filePath;
   } catch (error) {

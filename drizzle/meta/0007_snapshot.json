@@ -1,7 +1,7 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "602e6a11-bd00-45e9-8de1-17d7c506b6b4",
+  "id": "1643b950-bfb7-4ea6-8e4b-e33823ca4f2e",
   "prevId": "717a32e2-818c-43e3-b659-2174c823261c",
   "tables": {
     "account": {
@@ -601,7 +601,7 @@
         },
         "type": {
           "name": "type",
-          "type": "enum('receive','move','return','use','correction')",
+          "type": "enum('receive','move','return','use','repair','repair_done','correction')",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
@@ -892,6 +892,10 @@
         "movements_non_correction_has_no_original": {
           "name": "movements_non_correction_has_no_original",
           "value": "`movements`.`type` = 'correction' or `movements`.`corrects_movement_id` is null"
+        },
+        "movements_repair_stays_put": {
+          "name": "movements_repair_stays_put",
+          "value": "`movements`.`type` not in ('repair','repair_done') or (`movements`.`item_id` is not null and `movements`.`from_location_id` is not null and `movements`.`to_location_id` = `movements`.`from_location_id`)"
         }
       }
     },
@@ -1266,14 +1270,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "language": {
-          "name": "language",
-          "type": "enum('lt','en')",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'lt'"
         }
       },
       "indexes": {

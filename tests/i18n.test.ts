@@ -127,6 +127,13 @@ describe("errors in the user's language", () => {
     expect(errorText(lt, record)).toBe("Užpildykite lauką „Inventorinis numeris“.");
     expect(errorText(en, record)).toBe("Inventory number is required.");
 
+    const repair = new MovementError("repair_state", "alreadyInRepair", {
+      name: "Kopėčios",
+      when: new Date("2026-02-12T11:10:00.000Z"),
+    });
+    expect(errorText(en, repair)).toBe("Kopėčios was already in repair on 12 Feb 2026, 13:10.");
+    expect(errorText(lt, repair)).toBe("Kopėčios 2026-02-12 13:10 jau buvo remontuojama.");
+
     const auth = new AuthError("FORBIDDEN", "noAccess");
     expect(errorText(lt, auth)).toBe("Neturite teisės atlikti šio veiksmo.");
   });

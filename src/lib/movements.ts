@@ -11,8 +11,15 @@ import {
 } from "@/db/lock";
 import { employees, items, locations, movements, user } from "@/db/schema";
 import { LocalizedError, type ErrorParams, type ErrorReason } from "@/i18n/errors";
-import { holderBefore, replayLedger, type LedgerEvent } from "@/lib/ledger";
 import {
+  compareLedgerEvents,
+  holderBefore,
+  replayLedger,
+  type LedgerEvent,
+} from "@/lib/ledger";
+import { replayRepairs, type RepairEvent } from "@/lib/repairs";
+import {
+  isRepairType,
   RECORDED_TYPES,
   type MovementType,
   type RecordedType,
@@ -25,7 +32,9 @@ import {
  *
  * Place and holder:
  * - A subject is in one place at a time, so each movement starts where the previous one ended.
- * - Equipment at a site can have one employee. The warehouse, and being written off, clear the employee.
+ * - Equipment at a site can have one employee. The warehouse clears the employee.
+ * - A repair record leaves equipment at its site with its employee. It stays in repair until marked back,
+ *   even when it is moved meanwhile.
  * - An employee's site and their equipment's site are separate. Moving one never moves the other.
  *
  * Correction rules:
@@ -45,6 +54,7 @@ export type MovementErrorCode =
   | "warehouse_holder"
   | "already_corrected"
   | "invalid_return"
+  | "repair_state"
   | "conflict";
 
 export class MovementError extends LocalizedError {
@@ -78,7 +88,7 @@ export type MovementInput = {
   type: RecordedType;
   /** Not used by `receive`, which starts a subject that is nowhere yet. */
   fromLocationId?: string | null;
-  /** Not used by `use`, which ends at no location. */
+  /** Not used by `use`, which ends at no location, or by repairs, which stay at the current site. */
   toLocationId?: string | null;
   /** Who gets the item. Only for equipment going to a site. */
   employeeId?: string | null;
@@ -170,11 +180,13 @@ async function loadEvents(
   tx: Transaction,
   subject: Subject,
   subjectId: string,
-): Promise<LedgerEvent[]> {
+): Promise<RepairEvent[]> {
   const column = subject === "equipment" ? movements.itemId : movements.movedEmployeeId;
   return tx
     .select({
       id: movements.id,
+      type: movements.type,
+      correctsMovementId: movements.correctsMovementId,
       fromLocationId: movements.fromLocationId,
       toLocationId: movements.toLocationId,
       employeeId: movements.employeeId,
@@ -183,6 +195,27 @@ async function loadEvents(
     })
     .from(movements)
     .where(eq(column, subjectId));
+}
+
+async function assertRepairsHold(
+  tx: Transaction,
+  subjectName: string,
+  events: RepairEvent[],
+  record: MovementRecord,
+) {
+  const { failure } = replayRepairs([...events, { ...record }]);
+  if (!failure) return;
+  if (failure.event.id !== record.id) {
+    throw new MovementError("repair_state", "laterRepair", {
+      name: subjectName,
+      when: failure.event.effectiveAt,
+    });
+  }
+  throw new MovementError(
+    "repair_state",
+    failure.wasInRepair ? "alreadyInRepair" : "notInRepair",
+    { name: subjectName, when: record.effectiveAt },
+  );
 }
 
 async function assertLedgerHolds(
@@ -264,8 +297,23 @@ async function saveMovement(
       NOT_FOUND[input.subject],
     );
     const events = await loadEvents(tx, input.subject, input.subjectId);
+    const id = crypto.randomUUID();
+    let { fromLocationId, toLocationId, employeeId: chosenEmployeeId } = input;
 
-    let employeeId = input.employeeId;
+    // A repair stays where the equipment was at that moment, with whoever had it.
+    if (isRepairType(input.type)) {
+      const pending = { ...input, id };
+      const earlier = events.filter((event) => compareLedgerEvents(event, pending) < 0);
+      const before = replayLedger(earlier).state;
+      if (!before.locationId) {
+        throw new MovementError("wrong_place", "repairNeedsPlace", { name: subject.name });
+      }
+      fromLocationId = before.locationId;
+      toLocationId = before.locationId;
+      chosenEmployeeId = before.employeeId;
+    }
+
+    let employeeId = chosenEmployeeId;
     if (input.correctsMovementId) {
       const [existing] = await tx
         .select({ id: movements.id })
@@ -281,9 +329,9 @@ async function saveMovement(
     if (employeeId) {
       requireActive(await shareEmployee(tx, employeeId), NOT_FOUND.employee);
     }
-    if (input.toLocationId) {
+    if (toLocationId) {
       const destination = requireActive(
-        await shareLocation(tx, input.toLocationId),
+        await shareLocation(tx, toLocationId),
         "siteNotFound",
       );
       if (destination.kind === "warehouse" && employeeId) {
@@ -297,12 +345,12 @@ async function saveMovement(
     }
 
     const record: MovementRecord = {
-      id: crypto.randomUUID(),
+      id,
       type: input.type,
       itemId: input.subject === "equipment" ? input.subjectId : null,
       movedEmployeeId: input.subject === "employee" ? input.subjectId : null,
-      fromLocationId: input.fromLocationId,
-      toLocationId: input.toLocationId,
+      fromLocationId,
+      toLocationId,
       employeeId,
       effectiveAt: input.effectiveAt,
       recordedAt: input.recordedAt,
@@ -311,6 +359,9 @@ async function saveMovement(
       note: input.note,
     };
     await assertLedgerHolds(tx, subject.name, [...events, record], record);
+    if (input.subject === "equipment") {
+      await assertRepairsHold(tx, subject.name, events, record);
+    }
     await tx.insert(movements).values(record);
     if (options?.afterSave) await options.afterSave(tx, record);
     return record;
@@ -339,11 +390,14 @@ async function readMovement(
     input.type === "receive"
       ? null
       : requireId(input.fromLocationId, "sourceRequired");
+  const repair = isRepairType(input.type);
   const toLocationId =
     input.type === "use"
       ? null
-      : requireId(input.toLocationId, "destinationRequired");
-  if (fromLocationId && fromLocationId === toLocationId) {
+      : repair
+        ? fromLocationId
+        : requireId(input.toLocationId, "destinationRequired");
+  if (!repair && fromLocationId && fromLocationId === toLocationId) {
     throw new MovementError("same_location", "sameLocation");
   }
   if (input.type === "return") {
@@ -367,7 +421,8 @@ async function readMovement(
     type: input.type,
     fromLocationId,
     toLocationId,
-    employeeId: input.type === "return" || input.type === "use" ? null : employeeId,
+    employeeId:
+      input.type === "return" || input.type === "use" || repair ? null : employeeId,
     effectiveAt: normalizeEffectiveAt(input.effectiveAt, now),
     note: normalizeNote(input.note),
     correctsMovementId: null,

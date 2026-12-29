@@ -41,7 +41,7 @@ async function ReportsContent({ searchParams }: { searchParams: Promise<SearchPa
   } catch (error) {
     const options = await loadReportFilterOptions();
     return (
-      <div className="flex flex-col gap-4">
+      <div className="flex min-w-0 flex-col gap-4">
         <ReportsFilters query={parseReportQuery({})} options={options} />
         <ReportProblem
           title={words.checkFilters}
@@ -58,15 +58,15 @@ async function ReportsContent({ searchParams }: { searchParams: Promise<SearchPa
     if (isAuthError(error)) throw error;
     console.error(error);
     return (
-      <div className="flex flex-col gap-4">
-        <ReportsFilters query={query} options={{ locations: [], employees: [] }} />
+      <div className="flex min-w-0 flex-col gap-4">
+        <ReportsFilters query={query} options={{ locations: [] }} />
         <ReportProblem title={words.failedTitle} message={words.failedText} />
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-6">
       <ReportsFilters query={query} options={data.options} />
       <ReportsResults query={query} data={data} />
     </div>
@@ -80,7 +80,7 @@ export default async function ReportsPage({
 }) {
   const words = (await getI18n()).t.reports;
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-4 overflow-x-hidden">
       <PageHeading title={words.title} intro={words.intro} />
       <Suspense fallback={<ReportsLoading />}>
         <ReportsContent searchParams={searchParams} />

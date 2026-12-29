@@ -9,6 +9,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { I18n } from "@/i18n";
+import type { Dictionary } from "@/i18n/dictionaries";
 import { getI18n } from "@/i18n/server";
 import { EMPTY_VALUE } from "@/i18n/text";
 import { placeLabel } from "@/lib/format";
@@ -62,8 +63,13 @@ function columnsFor(
   return columns;
 }
 
-function ArchivedBadge({ row, label }: { row: PlacedRow; label: string }) {
-  return row.archived ? <Badge variant="outline">{label}</Badge> : null;
+function RowBadges({ row, t }: { row: PlacedRow; t: Dictionary }) {
+  return (
+    <>
+      {row.inRepair ? <Badge variant="secondary">{t.records.inRepair}</Badge> : null}
+      {row.archived ? <Badge variant="outline">{t.common.archivedBadge}</Badge> : null}
+    </>
+  );
 }
 
 /** Cards on phones, a table on wider screens. The same columns serve equipment and employees. */
@@ -86,7 +92,7 @@ export async function PlacementList({
             >
               <span className="flex flex-wrap items-center gap-2 text-base font-medium break-words">
                 {row.name}
-                <ArchivedBadge row={row} label={t.common.archivedBadge} />
+                <RowBadges row={row} t={t} />
               </span>
               {row.inventoryNumber ? (
                 <span className="text-muted-foreground">{row.inventoryNumber}</span>
@@ -130,7 +136,7 @@ export async function PlacementList({
                     >
                       {row.name}
                     </Link>
-                    <ArchivedBadge row={row} label={t.common.archivedBadge} />
+                    <RowBadges row={row} t={t} />
                   </span>
                 </TableCell>
                 {columns.map((column) => (

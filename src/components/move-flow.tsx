@@ -18,6 +18,7 @@ import { fill } from "@/i18n/text";
 import { equipmentKeptNotice, otherSiteNotice } from "@/lib/notices";
 import type { PlaceOption } from "@/lib/records";
 import {
+  isRepairType,
   SUBJECTS,
   type PlacementStatus,
   type RecordedType,
@@ -34,6 +35,7 @@ type Movable = {
   place: PlaceOption | null;
   holderId: string | null;
   holderName: string | null;
+  inRepair: boolean;
 };
 
 type Draft = {
@@ -51,16 +53,22 @@ function whereIs(t: Dictionary, subject: Subject, movable: Movable): string {
       ? t.status[subject].ended
       : t.status[subject].unset;
   }
-  return movable.holderName
+  const place = movable.holderName
     ? `${movable.place.name} · ${fill(t.records.hasIt, { name: movable.holderName })}`
     : movable.place.name;
+  return movable.inRepair ? `${place} · ${t.records.inRepair}` : place;
 }
 
 /** Something without a place can only be set to a site. Only equipment at a site can be returned. */
 function typesFor(subject: Subject, movable: Movable): RecordedType[] {
   if (!movable.place) return ["receive"];
   if (subject === "employee") return ["move", "use"];
-  return movable.place.kind === "site" ? ["move", "return", "use"] : ["move", "use"];
+  const repair = movable.inRepair ? "repair_done" : "repair";
+  return movable.place.kind === "site" ? ["move", "return", repair] : ["move", repair];
+}
+
+function typeLabel(words: Dictionary["move"], subject: Subject, type: RecordedType): string {
+  return (words.types[subject] as Record<string, string>)[type] ?? type;
 }
 
 function Fact({ label, value }: { label: string; value: string }) {
@@ -102,6 +110,7 @@ export function MoveFlow({
         place: placeOf(row.placeId),
         holderId: null,
         holderName: null,
+        inRepair: false,
       }));
     }
     const employeeNames = new Map(employees.map((row) => [row.id, row.name]));
@@ -113,6 +122,7 @@ export function MoveFlow({
       place: placeOf(row.placeId),
       holderId: row.holderId,
       holderName: row.holderId ? (employeeNames.get(row.holderId) ?? null) : null,
+      inRepair: row.inRepair,
     }));
   }, [subject, places, employees, equipment]);
 
@@ -140,17 +150,19 @@ export function MoveFlow({
   const requestId = useRef(crypto.randomUUID());
 
   const movable = movables.find((row) => row.id === draft.id) ?? null;
-  const goesSomewhere = draft.type !== "use";
+  const repair = isRepairType(draft.type);
+  const goesSomewhere = draft.type !== "use" && !repair;
   const choosesPlace = draft.type === "move" || draft.type === "receive";
-  const destination =
-    draft.type === "return"
+  const destination = repair
+    ? (movable?.place ?? null)
+    : draft.type === "return"
       ? warehouse
       : choosesPlace
         ? (places.find((place) => place.id === draft.toLocationId) ?? null)
         : null;
   const step = !movable ? "pick" : goesSomewhere && !destination ? "where" : "confirm";
 
-  const canChooseEmployee = subject === "equipment" && destination?.kind === "site";
+  const canChooseEmployee = subject === "equipment" && destination?.kind === "site" && !repair;
   const employee = canChooseEmployee
     ? (employees.find((row) => row.id === draft.employeeId) ?? null)
     : null;
@@ -225,10 +237,12 @@ export function MoveFlow({
       });
       if (result.ok) {
         setSuccess(
-          fill(words.savedText, {
-            name: movable.name,
-            place: destination?.name ?? t.status[subject].ended,
-          }),
+          repair
+            ? fill(words.savedRepair, { name: movable.name, place: destination?.name ?? "" })
+            : fill(words.savedText, {
+                name: movable.name,
+                place: destination?.name ?? t.status[subject].ended,
+              }),
         );
         return;
       }
@@ -295,7 +309,7 @@ export function MoveFlow({
       ) : null}
 
       {types.length > 1 ? (
-        <div className="grid auto-cols-fr grid-flow-col gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:auto-cols-fr sm:grid-flow-col">
           {types.map((type) => (
             <Button
               key={type}
@@ -306,7 +320,7 @@ export function MoveFlow({
               disabled={pending}
               onClick={() => update({ type })}
             >
-              {words.types[subject][type]}
+              {typeLabel(words, subject, type)}
             </Button>
           ))}
         </div>
@@ -350,13 +364,14 @@ export function MoveFlow({
       {step === "confirm" && movable ? (
         <div className="flex flex-col gap-4">
           <div className="rounded-xl border px-4 py-3 text-sm">
-            <Fact label={words.action} value={words.types[subject][draft.type]} />
-            {movable.place ? <Fact label={words.from} value={movable.place.name} /> : null}
+            <Fact label={words.action} value={typeLabel(words, subject, draft.type)} />
+            {movable.place && !repair ? <Fact label={words.from} value={movable.place.name} /> : null}
             <Fact
-              label={words.to}
+              label={repair ? words.staysAt : words.to}
               value={destination?.name ?? t.status[subject].ended}
             />
-            {losesHolder ? <p className="mt-1">{losesHolder}</p> : null}
+            {repair ? <p className="mt-1">{words.repairKeepsPlace}</p> : null}
+            {!repair && losesHolder ? <p className="mt-1">{losesHolder}</p> : null}
           </div>
 
           {keptNotice ? (

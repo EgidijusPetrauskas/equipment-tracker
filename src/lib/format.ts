@@ -1,6 +1,6 @@
 import type { Dictionary } from "@/i18n/dictionaries";
 import { EMPTY_VALUE, fill } from "@/i18n/text";
-import type { MovementType, PlacementStatus, Subject } from "@/lib/subjects";
+import { isRepairType, type MovementType, type PlacementStatus, type Subject } from "@/lib/subjects";
 
 export function movementTypeLabel(
   t: Dictionary,
@@ -21,6 +21,7 @@ export function routeLabel(
   },
   originalType = row.type,
 ): string {
+  if (isRepairType(originalType) && row.toLocationName) return row.toLocationName;
   const { ended, unset } = t.status[row.subject];
   const nowhere =
     originalType === "use" ? ended : originalType === "correction" ? EMPTY_VALUE : unset;

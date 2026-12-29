@@ -345,7 +345,8 @@ function leavingTime(lastMovedAt: Date | null, now = new Date()): Date {
 }
 
 /**
- * Equipment is written off before it is archived. An employee must have no equipment,
+ * Equipment is archived from the warehouse, and not while it is in repair.
+ * An employee must have no equipment,
  * and archiving them records that they left their site.
  */
 export async function archiveSubject(
@@ -360,7 +361,10 @@ export async function archiveSubject(
     if (!row) throw subjectNotFound(subject);
     if (row.archived) throw new RecordError("conflict", "alreadyArchived");
 
-    if (subject === "equipment" && row.locationName) {
+    if (subject === "equipment" && row.inRepair) {
+      throw new RecordError("archive_blocked", "equipmentInRepair", { name: row.name });
+    }
+    if (subject === "equipment" && row.locationName && row.locationKind !== "warehouse") {
       throw new RecordError("archive_blocked", "equipmentStillPlaced", {
         name: row.name,
         place: row.locationName,
