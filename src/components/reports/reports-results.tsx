@@ -1,4 +1,7 @@
+import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   Card,
   CardContent,
@@ -27,6 +30,11 @@ import {
   formatQuantity,
   movementTypeLabel,
 } from "@/lib/format";
+import {
+  REPORT_PAGE_SIZE,
+  reportsPageHref,
+  type ReportQuery,
+} from "@/app/reports/params";
 
 function purchaseLabel(row: LocationBalance): string {
   const amount = formatEuro(row.purchaseValue);
@@ -37,19 +45,87 @@ function purchaseLabel(row: LocationBalance): string {
   return amount;
 }
 
+function ReportPager({
+  query,
+  locationPage,
+  movementPage,
+  page,
+  pageCount,
+  total,
+  label,
+  kind,
+}: {
+  query: ReportQuery;
+  locationPage: number;
+  movementPage: number;
+  page: number;
+  pageCount: number;
+  total: number;
+  label: string;
+  kind: "locations" | "movements";
+}) {
+  if (total <= REPORT_PAGE_SIZE) return null;
+  const previous =
+    kind === "locations"
+      ? reportsPageHref(query, { locationPage: page - 1, movementPage })
+      : reportsPageHref(query, { locationPage, movementPage: page - 1 });
+  const next =
+    kind === "locations"
+      ? reportsPageHref(query, { locationPage: page + 1, movementPage })
+      : reportsPageHref(query, { locationPage, movementPage: page + 1 });
+  return (
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <p className="text-sm text-muted-foreground">
+        {label}: page {page} of {pageCount}. {total} rows in total. The Excel file
+        includes every matching row.
+      </p>
+      <div className="flex gap-2">
+        {page > 1 ? (
+          <Link
+            href={previous}
+            className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+          >
+            Previous
+          </Link>
+        ) : null}
+        {page < pageCount ? (
+          <Link
+            href={next}
+            className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+          >
+            Next
+          </Link>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export function ReportsResults({
+  query,
   date,
   from,
   to,
   locations,
+  locationTotal,
+  locationPage,
   movements,
+  movementTotal,
+  movementPage,
 }: {
+  query: ReportQuery;
   date: string;
   from: string;
   to: string;
   locations: LocationBalance[];
+  locationTotal: number;
+  locationPage: number;
   movements: MovementHistoryRow[];
+  movementTotal: number;
+  movementPage: number;
 }) {
+  const locationPageCount = Math.max(1, Math.ceil(locationTotal / REPORT_PAGE_SIZE));
+  const movementPageCount = Math.max(1, Math.ceil(movementTotal / REPORT_PAGE_SIZE));
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-3">
@@ -61,6 +137,16 @@ export function ReportsResults({
             location.
           </p>
         </div>
+        <ReportPager
+          query={query}
+          locationPage={locationPage}
+          movementPage={movementPage}
+          page={locationPage}
+          pageCount={locationPageCount}
+          total={locationTotal}
+          label="Locations"
+          kind="locations"
+        />
         {locations.length === 0 ? (
           <Empty className="border">
             <EmptyHeader>
@@ -159,6 +245,16 @@ export function ReportsResults({
             movement was entered. Employees for quantity items appear here.
           </p>
         </div>
+        <ReportPager
+          query={query}
+          locationPage={locationPage}
+          movementPage={movementPage}
+          page={movementPage}
+          pageCount={movementPageCount}
+          total={movementTotal}
+          label="Movements"
+          kind="movements"
+        />
         {movements.length === 0 ? (
           <Empty className="border">
             <EmptyHeader>

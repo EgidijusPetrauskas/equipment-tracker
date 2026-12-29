@@ -1,5 +1,9 @@
-import { loadReportData } from "@/app/reports/data";
-import { buildReportWorkbookBuffer } from "@/app/reports/excel";
+import { iterateReportMovements, loadReportLocations } from "@/app/reports/data";
+import {
+  createReportWorkbookFile,
+  openReportWorkbookFile,
+  removeReportWorkbookFile,
+} from "@/app/reports/excel";
 import {
   exportFileName,
   parseReportQuery,
@@ -9,8 +13,10 @@ import {
 import { isAuthError } from "@/lib/auth-errors";
 import { hasPermission } from "@/lib/permissions";
 import { requireUserFromHeaders } from "@/lib/session";
+import { Readable } from "node:stream";
 
 export async function GET(request: Request) {
+  let filePath: string | null = null;
   try {
     const user = await requireUserFromHeaders(request.headers);
     if (!hasPermission(user.role, "reports.export")) {
@@ -22,14 +28,25 @@ export async function GET(request: Request) {
 
     const url = new URL(request.url);
     const query = parseReportQuery(reportQueryFromSearchParams(url.searchParams));
-    const data = await loadReportData(query);
-    const buffer = await buildReportWorkbookBuffer({
+    const locations = await loadReportLocations(query);
+    filePath = await createReportWorkbookFile({
       query,
-      locations: data.locations,
-      movements: data.movements,
+      locations,
+      movements: iterateReportMovements(query),
     });
 
-    return new Response(new Uint8Array(buffer), {
+    const stream = openReportWorkbookFile(filePath);
+    const cleanup = () => {
+      if (filePath) {
+        const path = filePath;
+        filePath = null;
+        void removeReportWorkbookFile(path);
+      }
+    };
+    stream.on("close", cleanup);
+    stream.on("error", cleanup);
+
+    return new Response(Readable.toWeb(stream) as ReadableStream, {
       status: 200,
       headers: {
         "Content-Type":
@@ -39,6 +56,9 @@ export async function GET(request: Request) {
       },
     });
   } catch (error) {
+    if (filePath) {
+      await removeReportWorkbookFile(filePath);
+    }
     if (error instanceof ReportQueryError) {
       return Response.json(
         { error: error.message },

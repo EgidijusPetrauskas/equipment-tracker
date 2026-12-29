@@ -609,6 +609,6 @@ describe("reports export", () => {
         },
       }),
     );
-    expect(elapsedMs).toBeLessThan(120_000);
+    expect(elapsedMs).toBeLessThan(20_000);
   }, 180_000);
 });

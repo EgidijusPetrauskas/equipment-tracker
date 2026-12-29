@@ -1,4 +1,7 @@
-import { PassThrough } from "node:stream";
+import { createReadStream } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import ExcelJS from "exceljs";
 import { movementTypeLabel } from "@/lib/format";
 import { getAppTimezone } from "@/lib/env";
@@ -53,7 +56,11 @@ type ZonedParts = {
   second: number;
 };
 
-function zonedParts(instant: Date, timeZone: string): ZonedParts {
+const wallClockFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function wallClockFormatter(timeZone: string): Intl.DateTimeFormat {
+  const cached = wallClockFormatters.get(timeZone);
+  if (cached) return cached;
   const formatter = new Intl.DateTimeFormat("en-US", {
     timeZone,
     year: "numeric",
@@ -64,7 +71,12 @@ function zonedParts(instant: Date, timeZone: string): ZonedParts {
     second: "2-digit",
     hourCycle: "h23",
   });
-  const parts = formatter.formatToParts(instant);
+  wallClockFormatters.set(timeZone, formatter);
+  return formatter;
+}
+
+function zonedParts(instant: Date, timeZone: string): ZonedParts {
+  const parts = wallClockFormatter(timeZone).formatToParts(instant);
   const read = (type: Intl.DateTimeFormatPartTypes) => {
     const part = parts.find((entry) => entry.type === type);
     if (!part) throw new Error(`Could not read ${type} in timezone ${timeZone}.`);
@@ -191,6 +203,29 @@ function fillLocationSheet(
   }
 }
 
+function writeMovementRow(
+  sheet: ExcelJS.Worksheet,
+  row: MovementHistoryRow,
+  timeZone: string,
+  streamRows: boolean,
+) {
+  const excelRow = sheet.addRow([]);
+  writeText(excelRow.getCell(1), movementTypeLabel(row.type));
+  writeText(excelRow.getCell(2), row.inventoryNumber);
+  writeText(excelRow.getCell(3), row.itemName);
+  writeNumber(excelRow.getCell(4), row.quantity, INTEGER_FORMAT);
+  writeText(excelRow.getCell(5), row.unit);
+  writeText(excelRow.getCell(6), row.fromLocationName);
+  writeText(excelRow.getCell(7), row.toLocationName);
+  writeText(excelRow.getCell(8), row.employeeName);
+  writeDate(excelRow.getCell(9), excelWallClock(row.effectiveAt, timeZone));
+  writeDate(excelRow.getCell(10), excelWallClock(row.recordedAt, timeZone));
+  writeText(excelRow.getCell(11), row.recordedByName);
+  writeText(excelRow.getCell(12), row.correctsMovementId);
+  writeText(excelRow.getCell(13), row.note);
+  if (streamRows) excelRow.commit();
+}
+
 function fillMovementSheet(
   sheet: ExcelJS.Worksheet,
   rows: MovementHistoryRow[],
@@ -203,21 +238,7 @@ function fillMovementSheet(
   sheet.headerFooter.oddFooter = "&LIncludes corrections and entry dates.&RPage &P of &N";
 
   for (const row of rows) {
-    const excelRow = sheet.addRow([]);
-    writeText(excelRow.getCell(1), movementTypeLabel(row.type));
-    writeText(excelRow.getCell(2), row.inventoryNumber);
-    writeText(excelRow.getCell(3), row.itemName);
-    writeNumber(excelRow.getCell(4), row.quantity, INTEGER_FORMAT);
-    writeText(excelRow.getCell(5), row.unit);
-    writeText(excelRow.getCell(6), row.fromLocationName);
-    writeText(excelRow.getCell(7), row.toLocationName);
-    writeText(excelRow.getCell(8), row.employeeName);
-    writeDate(excelRow.getCell(9), excelWallClock(row.effectiveAt, timeZone));
-    writeDate(excelRow.getCell(10), excelWallClock(row.recordedAt, timeZone));
-    writeText(excelRow.getCell(11), row.recordedByName);
-    writeText(excelRow.getCell(12), row.correctsMovementId);
-    writeText(excelRow.getCell(13), row.note);
-    if (streamRows) excelRow.commit();
+    writeMovementRow(sheet, row, timeZone, streamRows);
   }
 }
 
@@ -248,25 +269,18 @@ export async function buildReportWorkbook(input: {
   return workbook;
 }
 
-export async function buildReportWorkbookBuffer(input: {
+async function writeStreamingWorkbookToFile(input: {
   query: ReportQuery;
   locations: LocationBalance[];
-  movements: MovementHistoryRow[];
-  timeZone?: string;
-}): Promise<Buffer> {
-  const timeZone = input.timeZone ?? getAppTimezone();
-  const stream = new PassThrough();
-  const chunks: Buffer[] = [];
-  stream.on("data", (chunk: Buffer) => {
-    chunks.push(chunk);
-  });
-  const finished = new Promise<void>((resolve, reject) => {
-    stream.on("end", resolve);
-    stream.on("error", reject);
-  });
-
+  movements:
+    | MovementHistoryRow[]
+    | AsyncIterable<MovementHistoryRow[]>;
+  timeZone: string;
+}): Promise<string> {
+  const directory = await mkdtemp(join(tmpdir(), "equipment-report-"));
+  const filePath = join(directory, "report.xlsx");
   const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
-    stream,
+    filename: filePath,
     useStyles: true,
     useSharedStrings: true,
   });
@@ -275,20 +289,96 @@ export async function buildReportWorkbookBuffer(input: {
   workbook.title = `Locations on ${input.query.date}`;
   workbook.subject = `Movements from ${input.query.from} to ${input.query.to}`;
   workbook.description =
-    `Locations at the end of ${input.query.date} in ${timeZone}. ` +
+    `Locations at the end of ${input.query.date} in ${input.timeZone}. ` +
     `Movements from ${input.query.from} to ${input.query.to}. ` +
     "Purchase value for quantity items is per unit.";
 
   const frozen = { views: [{ state: "frozen" as const, ySplit: 1 }] };
   const locationSheet = workbook.addWorksheet(LOCATION_SHEET_NAME, frozen);
-  fillLocationSheet(locationSheet, input.locations, input.query, timeZone, true);
+  fillLocationSheet(locationSheet, input.locations, input.query, input.timeZone, true);
   locationSheet.commit();
 
   const movementSheet = workbook.addWorksheet(MOVEMENT_SHEET_NAME, frozen);
-  fillMovementSheet(movementSheet, input.movements, input.query, timeZone, true);
+  applyHeader(movementSheet, MOVEMENT_COLUMNS, MOVEMENT_WIDTHS);
+  movementSheet.headerFooter.oddHeader =
+    `&LMovements ${input.query.from} to ${input.query.to}&R${input.timeZone}`;
+  movementSheet.headerFooter.oddFooter =
+    "&LIncludes corrections and entry dates.&RPage &P of &N";
+
+  if (Array.isArray(input.movements)) {
+    for (const row of input.movements) {
+      writeMovementRow(movementSheet, row, input.timeZone, true);
+    }
+  } else {
+    for await (const page of input.movements) {
+      for (const row of page) {
+        writeMovementRow(movementSheet, row, input.timeZone, true);
+      }
+    }
+  }
   movementSheet.commit();
 
   await workbook.commit();
-  await finished;
-  return Buffer.concat(chunks);
+  return filePath;
+}
+
+async function readAndRemoveWorkbook(filePath: string): Promise<Buffer> {
+  const { readFile } = await import("node:fs/promises");
+  try {
+    return await readFile(filePath);
+  } finally {
+    await rm(dirname(filePath), { recursive: true, force: true });
+  }
+}
+
+export async function buildReportWorkbookBuffer(input: {
+  query: ReportQuery;
+  locations: LocationBalance[];
+  movements: MovementHistoryRow[];
+  timeZone?: string;
+}): Promise<Buffer> {
+  const filePath = await writeStreamingWorkbookToFile({
+    query: input.query,
+    locations: input.locations,
+    movements: input.movements,
+    timeZone: input.timeZone ?? getAppTimezone(),
+  });
+  return readAndRemoveWorkbook(filePath);
+}
+
+export async function buildReportWorkbookFromPages(input: {
+  query: ReportQuery;
+  locations: LocationBalance[];
+  movements: AsyncIterable<MovementHistoryRow[]>;
+  timeZone?: string;
+}): Promise<Buffer> {
+  const filePath = await writeStreamingWorkbookToFile({
+    query: input.query,
+    locations: input.locations,
+    movements: input.movements,
+    timeZone: input.timeZone ?? getAppTimezone(),
+  });
+  return readAndRemoveWorkbook(filePath);
+}
+
+export async function createReportWorkbookFile(input: {
+  query: ReportQuery;
+  locations: LocationBalance[];
+  movements: AsyncIterable<MovementHistoryRow[]>;
+  timeZone?: string;
+}): Promise<string> {
+  return writeStreamingWorkbookToFile({
+    query: input.query,
+    locations: input.locations,
+    movements: input.movements,
+    timeZone: input.timeZone ?? getAppTimezone(),
+  });
+}
+
+export async function removeReportWorkbookFile(filePath: string): Promise<void> {
+  await rm(dirname(filePath), { recursive: true, force: true });
+}
+
+export function openReportWorkbookFile(filePath: string) {
+  return createReadStream(filePath);
 }

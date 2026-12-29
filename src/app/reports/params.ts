@@ -1,6 +1,8 @@
 import { getAppTimezone } from "@/lib/env";
 import { isCalendarDay } from "@/lib/timezone";
 
+export const REPORT_PAGE_SIZE = 25;
+
 export const ITEM_KINDS = ["individual", "quantity"] as const;
 export type ReportItemKind = (typeof ITEM_KINDS)[number];
 
@@ -131,8 +133,18 @@ export function reportSearchParams(query: ReportQuery): URLSearchParams {
   return params;
 }
 
-export function reportsPageHref(query: ReportQuery): string {
-  return `/reports?${reportSearchParams(query).toString()}`;
+export function reportsPageHref(
+  query: ReportQuery,
+  pages?: { locationPage?: number; movementPage?: number },
+): string {
+  const params = reportSearchParams(query);
+  if (pages?.locationPage && pages.locationPage > 1) {
+    params.set("lpage", String(pages.locationPage));
+  }
+  if (pages?.movementPage && pages.movementPage > 1) {
+    params.set("mpage", String(pages.movementPage));
+  }
+  return `/reports?${params.toString()}`;
 }
 
 export function reportsExportHref(query: ReportQuery): string {

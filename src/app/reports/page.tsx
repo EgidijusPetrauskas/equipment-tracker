@@ -3,7 +3,11 @@ import { ReportsFilters } from "@/components/reports/reports-filters";
 import { ReportsLoading } from "@/components/reports/reports-loading";
 import { ReportsResults } from "@/components/reports/reports-results";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { loadReportData, loadReportFilterOptions } from "@/app/reports/data";
+import {
+  loadReportFilterOptions,
+  loadReportPage,
+  parseReportPages,
+} from "@/app/reports/data";
 import {
   parseReportQuery,
   ReportQueryError,
@@ -16,7 +20,9 @@ import { requireAppPage } from "@/lib/session";
 async function ReportsContent({
   searchParams,
 }: {
-  searchParams: Promise<ReportQueryInput>;
+  searchParams: Promise<
+    ReportQueryInput & { lpage?: string | string[]; mpage?: string | string[] }
+  >;
 }) {
   const user = await requireAppPage();
   if (!hasPermission(user.role, "reports.export")) {
@@ -55,7 +61,7 @@ async function ReportsContent({
 
   let data;
   try {
-    data = await loadReportData(query);
+    data = await loadReportPage(query, parseReportPages(raw));
   } catch (error) {
     if (isAuthError(error)) {
       throw error;
@@ -83,11 +89,16 @@ async function ReportsContent({
         employees={data.options.employees}
       />
       <ReportsResults
+        query={query}
         date={query.date}
         from={query.from}
         to={query.to}
         locations={data.locations}
+        locationTotal={data.locationTotal}
+        locationPage={data.locationPage}
         movements={data.movements}
+        movementTotal={data.movementTotal}
+        movementPage={data.movementPage}
       />
     </div>
   );
@@ -96,7 +107,9 @@ async function ReportsContent({
 export default function ReportsPage({
   searchParams,
 }: {
-  searchParams: Promise<ReportQueryInput>;
+  searchParams: Promise<
+    ReportQueryInput & { lpage?: string | string[]; mpage?: string | string[] }
+  >;
 }) {
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-4">
