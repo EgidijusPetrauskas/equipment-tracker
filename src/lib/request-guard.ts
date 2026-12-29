@@ -1,0 +1,26 @@
+import "server-only";
+
+import { headers } from "next/headers";
+import { isForbiddenCrossSiteRequest } from "@/lib/csrf";
+
+export class CrossSiteRequestError extends Error {
+  constructor() {
+    super("This request was blocked because it came from another site.");
+    this.name = "CrossSiteRequestError";
+  }
+}
+
+/**
+ * Same Sec-Fetch-Site rule as the auth proxy: refuse a state-changing
+ * request that advertises a cross-site origin. A missing header is allowed.
+ */
+export async function assertSameSiteRequest(): Promise<void> {
+  const requestHeaders = new Headers(await headers());
+  const request = new Request("http://local/record-action", {
+    method: "POST",
+    headers: requestHeaders,
+  });
+  if (isForbiddenCrossSiteRequest(request)) {
+    throw new CrossSiteRequestError();
+  }
+}
