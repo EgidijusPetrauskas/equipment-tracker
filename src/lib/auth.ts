@@ -87,6 +87,7 @@ export const auth = betterAuth({
           .limit(1);
         if (disableRow?.role === "admin") {
           throw APIError.fromStatus("FORBIDDEN", {
+            code: "ADMIN_TWO_FACTOR_REQUIRED",
             message: "Admins cannot turn off authenticator-app login.",
           });
         }
@@ -112,15 +113,20 @@ export const auth = betterAuth({
         .limit(1);
 
       if (!row || row.banned) {
-        throw APIError.fromStatus("FORBIDDEN", { message: "This account is disabled." });
+        throw APIError.fromStatus("FORBIDDEN", {
+          code: "ACCOUNT_DISABLED",
+          message: "This account is disabled.",
+        });
       }
       if (row.mustChangePassword) {
         throw APIError.fromStatus("FORBIDDEN", {
+          code: "PASSWORD_CHANGE_REQUIRED",
           message: "Change the temporary password before continuing.",
         });
       }
       if (row.role === "admin" && !row.twoFactorEnabled) {
         throw APIError.fromStatus("FORBIDDEN", {
+          code: "TWO_FACTOR_SETUP_REQUIRED",
           message: "Admins must set up an authenticator app first.",
         });
       }

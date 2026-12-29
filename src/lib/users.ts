@@ -1,6 +1,7 @@
 import { hashPassword } from "better-auth/crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
+import { inLithuanianOrder } from "@/db/collation";
 import { account, session, twoFactor, user } from "@/db/schema";
 import { logActivity } from "@/lib/activity";
 import { AuthError } from "@/lib/auth-errors";
@@ -32,10 +33,9 @@ export function generateTemporaryPassword(): string {
 
 function assertPassword(password: string) {
   if (password.length < MIN_PASSWORD_LENGTH) {
-    throw new AuthError(
-      "FORBIDDEN",
-      `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`,
-    );
+    throw new AuthError("FORBIDDEN", "passwordTooShort", {
+      min: MIN_PASSWORD_LENGTH,
+    });
   }
 }
 
@@ -66,7 +66,7 @@ async function loadManagedUser(userId: string): Promise<ManagedUser> {
     .where(eq(user.id, userId))
     .limit(1);
   if (!row || !isAppRole(row.role)) {
-    throw new AuthError("FORBIDDEN", "User not found.");
+    throw new AuthError("FORBIDDEN", "userNotFound");
   }
   return {
     id: row.id,
@@ -91,10 +91,10 @@ export async function createUserWithTemporaryPassword(input: {
   const email = input.email.trim().toLowerCase();
   const temporaryPassword = input.temporaryPassword?.trim() || generateTemporaryPassword();
   if (!name || !email) {
-    throw new AuthError("FORBIDDEN", "Name and email are required.");
+    throw new AuthError("FORBIDDEN", "nameAndEmailRequired");
   }
   if (!isAppRole(input.role)) {
-    throw new AuthError("FORBIDDEN", "Unknown role.");
+    throw new AuthError("FORBIDDEN", "roleRequired");
   }
   assertPassword(temporaryPassword);
 
@@ -109,7 +109,7 @@ export async function createUserWithTemporaryPassword(input: {
       .where(eq(user.email, email))
       .limit(1);
     if (existing) {
-      throw new AuthError("FORBIDDEN", "A user with that email already exists.");
+      throw new AuthError("FORBIDDEN", "emailTaken");
     }
 
     await tx.insert(user).values({
@@ -151,7 +151,7 @@ export async function changeUserRole(input: {
 }): Promise<ManagedUser> {
   const actor = await requirePermission("users.manage");
   if (!isAppRole(input.role)) {
-    throw new AuthError("FORBIDDEN", "Unknown role.");
+    throw new AuthError("FORBIDDEN", "roleRequired");
   }
 
   await db.transaction(async (tx) => {
@@ -168,14 +168,11 @@ export async function changeUserRole(input: {
       .limit(1)
       .for("update");
     if (!target) {
-      throw new AuthError("FORBIDDEN", "User not found.");
+      throw new AuthError("FORBIDDEN", "userNotFound");
     }
     if (target.role === "admin" && input.role !== "admin" && !target.banned) {
       if (activeAdmins <= 1) {
-        throw new AuthError(
-          "FORBIDDEN",
-          "The last active admin cannot be demoted. At least one admin must stay able to manage users and recover access.",
-        );
+        throw new AuthError("FORBIDDEN", "lastAdminRole");
       }
     }
     await tx
@@ -214,14 +211,11 @@ export async function disableUser(input: {
       .limit(1)
       .for("update");
     if (!target) {
-      throw new AuthError("FORBIDDEN", "User not found.");
+      throw new AuthError("FORBIDDEN", "userNotFound");
     }
     if (target.role === "admin" && !target.banned) {
       if (activeAdmins <= 1) {
-        throw new AuthError(
-          "FORBIDDEN",
-          "The last active admin cannot be disabled. At least one admin must stay able to manage users and recover access.",
-        );
+        throw new AuthError("FORBIDDEN", "lastAdminDisable");
       }
     }
     await tx
@@ -255,7 +249,7 @@ export async function enableUser(input: { userId: string }): Promise<ManagedUser
       .where(eq(user.id, input.userId))
       .limit(1);
     if (!target) {
-      throw new AuthError("FORBIDDEN", "User not found.");
+      throw new AuthError("FORBIDDEN", "userNotFound");
     }
     await tx
       .update(user)
@@ -295,7 +289,7 @@ export async function resetUserPassword(input: {
       .where(eq(user.id, input.userId))
       .limit(1);
     if (!target) {
-      throw new AuthError("FORBIDDEN", "User not found.");
+      throw new AuthError("FORBIDDEN", "userNotFound");
     }
     await tx
       .update(account)
@@ -332,7 +326,7 @@ export async function resetUserAuthenticator(input: {
       .where(eq(user.id, input.userId))
       .limit(1);
     if (!target) {
-      throw new AuthError("FORBIDDEN", "User not found.");
+      throw new AuthError("FORBIDDEN", "userNotFound");
     }
     await tx.delete(twoFactor).where(eq(twoFactor.userId, input.userId));
     await tx
@@ -366,7 +360,7 @@ export async function listUsers(): Promise<ManagedUser[]> {
       lastLoginAt: user.lastLoginAt,
     })
     .from(user)
-    .orderBy(sql`${user.name} asc`);
+    .orderBy(asc(inLithuanianOrder(user.name)));
   return rows
     .filter((row) => isAppRole(row.role))
     .map((row) => ({

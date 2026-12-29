@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { dictionaries } from "@/i18n/dictionaries";
 import { buildMonthReport, cellLabel, type MonthSubject } from "@/lib/month-report";
 import type { RepairEvent } from "@/lib/repairs";
+
+const { lt, en } = dictionaries;
 
 const sites = [
   { id: "warehouse", name: "Main warehouse" },
@@ -60,12 +63,13 @@ describe("month report", () => {
     });
 
     const day = (date: string) => report.days.indexOf(date);
-    expect(cellLabel(report.cells[day("2026-02-01")]![0]!)).toBe("");
-    expect(cellLabel(report.cells[day("2026-02-02")]![0]!)).toBe("Main warehouse");
-    expect(cellLabel(report.cells[day("2026-02-10")]![0]!)).toBe("Vilnius");
-    expect(cellLabel(report.cells[day("2026-02-12")]![0]!)).toBe("Vilnius · In repair");
-    expect(cellLabel(report.cells[day("2026-02-13")]![0]!)).toBe("Vilnius · In repair");
-    expect(cellLabel(report.cells[day("2026-02-14")]![0]!)).toBe("Vilnius");
+    expect(cellLabel(en, report.cells[day("2026-02-01")]![0]!)).toBe("");
+    expect(cellLabel(en, report.cells[day("2026-02-02")]![0]!)).toBe("Main warehouse");
+    expect(cellLabel(en, report.cells[day("2026-02-10")]![0]!)).toBe("Vilnius");
+    expect(cellLabel(en, report.cells[day("2026-02-12")]![0]!)).toBe("Vilnius · In repair");
+    expect(cellLabel(lt, report.cells[day("2026-02-12")]![0]!)).toBe("Vilnius · Remontuojama");
+    expect(cellLabel(en, report.cells[day("2026-02-13")]![0]!)).toBe("Vilnius · In repair");
+    expect(cellLabel(en, report.cells[day("2026-02-14")]![0]!)).toBe("Vilnius");
     expect(report.siteDays[0]).toEqual([8, 19, 0]);
     expect(report.repairDays[0]).toBe(2);
   });
@@ -124,7 +128,7 @@ describe("month report", () => {
       subjects: [archived],
     });
     const day = (date: string) => all.days.indexOf(date);
-    expect(cellLabel(all.cells[day("2026-02-04")]![0]!)).toBe("Main warehouse");
-    expect(cellLabel(all.cells[day("2026-02-05")]![0]!)).toBe("");
+    expect(cellLabel(en, all.cells[day("2026-02-04")]![0]!)).toBe("Main warehouse");
+    expect(cellLabel(en, all.cells[day("2026-02-05")]![0]!)).toBe("");
   });
 });

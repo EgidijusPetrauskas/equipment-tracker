@@ -2,11 +2,11 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { NoAccess, PageHeading, RecordsLoading } from "@/components/records/page-states";
 import { SubjectForm } from "@/components/records/subject-form";
+import { getI18n } from "@/i18n/server";
 import { getPlacement, listPlacements } from "@/lib/placements";
 import { listPlaceOptions, toDateTimeLocalValue } from "@/lib/records";
 import { loadRecordsViewer } from "@/lib/records-view";
 import type { Subject } from "@/lib/subjects";
-import { text } from "@/lib/text";
 
 /** Without `params` this adds a record. With them it edits one. */
 type Props = { subject: Subject; params?: Promise<{ id: string }> };
@@ -31,7 +31,8 @@ async function loadFirstPlacement(subject: Subject) {
 
 async function SubjectFormContent({ subject, params }: Props) {
   const viewer = await loadRecordsViewer();
-  const words = text.subjects[subject];
+  const { t } = await getI18n();
+  const words = t.subjects[subject];
   if (!viewer.canWrite[subject]) return <NoAccess title={words.noWriteTitle} />;
 
   if (!params) {

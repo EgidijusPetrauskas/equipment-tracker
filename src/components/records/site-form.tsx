@@ -2,20 +2,21 @@
 
 import { createSiteAction, updateSiteAction } from "@/app/sites/actions";
 import { RecordForm, TextField } from "@/components/records/record-form";
+import { useI18n } from "@/i18n/client";
 import type { SiteRow } from "@/lib/records";
-import { text } from "@/lib/text";
 
 export function SiteForm({ site }: { site?: SiteRow }) {
+  const { t } = useI18n();
   return (
     <RecordForm
       action={site ? updateSiteAction.bind(null, site.id) : createSiteAction}
       basePath="/sites"
       recordId={site?.id}
-      submitLabel={site ? text.common.saveChanges : text.sites.add}
+      submitLabel={site ? t.common.saveChanges : t.sites.add}
     >
-      <TextField label={text.sites.name} name="name" required defaultValue={site?.name} />
+      <TextField label={t.sites.name} name="name" required defaultValue={site?.name} />
       <TextField
-        label={text.sites.addressOptional}
+        label={t.sites.addressOptional}
         name="address"
         defaultValue={site?.address ?? ""}
       />

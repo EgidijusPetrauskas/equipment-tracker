@@ -2,7 +2,8 @@
 
 import { useId, useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
-import { text } from "@/lib/text";
+import { useI18n } from "@/i18n/client";
+import { fill, foldForSearch } from "@/i18n/text";
 
 const SHOWN = 50;
 
@@ -26,19 +27,24 @@ export function SearchPicker({
   empty: string;
   onPick: (id: string) => void;
 }) {
+  const { t } = useI18n();
   const inputId = useId();
   const [query, setQuery] = useState("");
+  const searchable = useMemo(
+    () =>
+      options.map((option) => ({
+        option,
+        text: foldForSearch(
+          [option.title, option.subtitle, option.detail].filter(Boolean).join(" "),
+        ),
+      })),
+    [options],
+  );
   const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase();
+    const needle = foldForSearch(query.trim());
     if (!needle) return options;
-    return options.filter((option) =>
-      [option.title, option.subtitle, option.detail]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase()
-        .includes(needle),
-    );
-  }, [options, query]);
+    return searchable.filter((row) => row.text.includes(needle)).map((row) => row.option);
+  }, [options, searchable, query]);
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -86,7 +92,7 @@ export function SearchPicker({
       )}
       {filtered.length > SHOWN ? (
         <p className="text-sm text-muted-foreground">
-          {text.move.morePicks(filtered.length - SHOWN)}
+          {fill(t.move.morePicks, { hidden: filtered.length - SHOWN })}
         </p>
       ) : null}
     </div>

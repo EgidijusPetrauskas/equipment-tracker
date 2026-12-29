@@ -1,7 +1,7 @@
 "use client";
 
 import { RecordsError } from "@/components/records/page-states";
-import { text } from "@/lib/text";
+import { useI18n } from "@/i18n/client";
 
 export default function Error({
   retry,
@@ -9,5 +9,6 @@ export default function Error({
   error: Error & { digest?: string };
   retry: () => void;
 }) {
-  return <RecordsError title={text.subjects.employee.failedTitle} retry={retry} />;
+  const { t } = useI18n();
+  return <RecordsError title={t.subjects.employee.failedTitle} retry={retry} />;
 }

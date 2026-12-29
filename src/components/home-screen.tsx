@@ -5,12 +5,13 @@ import { PlacementList } from "@/components/records/placement-list";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { formatDateTime, movementTypeLabel, routeLabel } from "@/lib/format";
+import { getI18n } from "@/i18n/server";
+import { fill } from "@/i18n/text";
+import { movementTypeLabel, routeLabel } from "@/lib/format";
 import { hasPermission } from "@/lib/permissions";
 import { listPlacements, listRecentMovements, type PlacedRow } from "@/lib/placements";
 import { requireAppPage } from "@/lib/session";
 import { subjectHref, SUBJECTS, type Subject } from "@/lib/subjects";
-import { text } from "@/lib/text";
 import { cn } from "@/lib/utils";
 
 const RESULTS_PER_SUBJECT = 20;
@@ -40,7 +41,8 @@ export async function HomeScreen({ query }: { query: string }) {
   const user = await requireAppPage();
   await connection();
 
-  const words = text.home;
+  const { t, dateTime } = await getI18n();
+  const words = t.home;
   const search = query.trim();
   let results;
   let recent;
@@ -95,7 +97,7 @@ export async function HomeScreen({ query }: { query: string }) {
             autoComplete="off"
           />
           <Button type="submit" variant="outline" className="h-12 px-5 text-base">
-            {text.common.search}
+            {t.common.search}
           </Button>
         </div>
       </form>
@@ -105,11 +107,11 @@ export async function HomeScreen({ query }: { query: string }) {
       ) : null}
       {results?.map(({ subject, rows, more }) => (
         <section key={subject} className="flex flex-col gap-3">
-          <h2 className="font-heading text-lg font-medium">{text.subjects[subject].title}</h2>
+          <h2 className="font-heading text-lg font-medium">{t.subjects[subject].title}</h2>
           <PlacementList subject={subject} rows={rows} />
           {more ? (
             <p className="text-sm text-muted-foreground">
-              {words.moreResults(RESULTS_PER_SUBJECT)}
+              {fill(words.moreResults, { shown: RESULTS_PER_SUBJECT })}
             </p>
           ) : null}
         </section>
@@ -131,14 +133,14 @@ export async function HomeScreen({ query }: { query: string }) {
                     {movement.subjectName}
                   </span>
                   <span className="break-words">
-                    {movementTypeLabel(movement.subject, movement.type)}:{" "}
-                    {routeLabel(movement)}
+                    {movementTypeLabel(t, movement.subject, movement.type)}:{" "}
+                    {routeLabel(t, movement)}
                     {movement.employeeName
-                      ? ` · ${text.records.hasIt(movement.employeeName)}`
+                      ? ` · ${fill(t.records.hasIt, { name: movement.employeeName })}`
                       : ""}
                   </span>
                   <span className="text-muted-foreground">
-                    {formatDateTime(movement.effectiveAt)}
+                    {dateTime(movement.effectiveAt)}
                   </span>
                 </Link>
               </li>

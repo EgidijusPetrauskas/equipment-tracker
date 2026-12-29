@@ -11,8 +11,9 @@ import {
   removeReportWorkbookFile,
 } from "@/app/reports/excel";
 import { parseReportQuery } from "@/app/reports/params";
+import { createI18n } from "@/i18n";
+import { dictionaries } from "@/i18n/dictionaries";
 import { cellLabel } from "@/lib/month-report";
-import { text } from "@/lib/text";
 import {
   clearAppTables,
   ids,
@@ -27,9 +28,10 @@ const headerState = {
   current: new Headers(),
 };
 
-vi.mock("next/headers", () => ({
-  headers: async () => headerState.current,
-}));
+vi.mock("next/headers", async () => {
+  const { nextHeaders } = await import("./next-headers");
+  return nextHeaders(() => headerState.current);
+});
 
 const accountantId = "22222222-2222-4222-8222-222222222222";
 const adminId = "33333333-3333-4333-8333-333333333333";
@@ -91,12 +93,19 @@ async function readWorkbook(buffer: ArrayBuffer | Uint8Array | Buffer) {
   return workbook;
 }
 
-const words = text.excel;
+const en = createI18n("en", "Europe/Vilnius");
+const lt = createI18n("lt", "Europe/Vilnius");
+const words = dictionaries.en.excel;
+
+function reportDayRow(day: string) {
+  return Number(day.slice(8)) + 1;
+}
+
 
 async function exportedWorkbook(input: Parameters<typeof parseReportQuery>[0]) {
   const query = parseReportQuery(input, utc("2026-03-15T10:00:00.000Z"));
   const report = await loadMonthReport(query, utc("2026-03-15T10:00:00.000Z"));
-  const path = await createReportWorkbookFile({ query, report });
+  const path = await createReportWorkbookFile({ i18n: en, query, report });
   try {
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.readFile(path);
@@ -146,6 +155,7 @@ describe("reports export", () => {
       role: "admin",
       twoFactorEnabled: true,
     });
+    await pool.query("update `user` set language = 'en'");
   });
 
   afterAll(async () => {
@@ -180,8 +190,8 @@ describe("reports export", () => {
     const ladder = report.subjects.findIndex((row) => row.label.includes("ladder"));
     const feb12 = report.days.indexOf("2026-02-12");
     const feb27 = report.days.indexOf("2026-02-27");
-    expect(cellLabel(report.cells[feb12]![hammer]!)).toBe("Vilnius office renovation");
-    expect(cellLabel(report.cells[feb27]![ladder]!)).toBe("Kaunas fit-out · In repair");
+    expect(cellLabel(dictionaries.en, report.cells[feb12]![hammer]!)).toBe("Vilnius office renovation");
+    expect(cellLabel(dictionaries.en, report.cells[feb27]![ladder]!)).toBe("Kaunas fit-out · In repair");
     expect(days.getRow(feb27 + 2).getCell(ladder + 2).value).toBe("Kaunas fit-out · In repair");
 
     const warehouse = report.sites.findIndex((site) => site.name === "Main warehouse");
@@ -239,10 +249,10 @@ describe("reports export", () => {
       utc("2026-04-01T10:00:00.000Z"),
     );
     const hammer = 0;
-    expect(cellLabel(report.cells[report.days.indexOf("2026-03-28")]![hammer]!)).toBe(
+    expect(cellLabel(dictionaries.en, report.cells[report.days.indexOf("2026-03-28")]![hammer]!)).toBe(
       "Main warehouse",
     );
-    expect(cellLabel(report.cells[report.days.indexOf("2026-03-29")]![hammer]!)).toBe(
+    expect(cellLabel(dictionaries.en, report.cells[report.days.indexOf("2026-03-29")]![hammer]!)).toBe(
       "Vilnius office renovation",
     );
   });
@@ -286,6 +296,42 @@ describe("reports export", () => {
       expect(response.headers.get("Content-Disposition")).toContain("equipment-month-2026-02.xlsx");
       const workbook = await readWorkbook(await response.arrayBuffer());
       expect(workbook.worksheets).toHaveLength(2);
+    }
+  });
+
+  it("writes the workbook in Lithuanian when that is the signed-in language", async () => {
+    await seedKnownHistory();
+    await pool.query("update `user` set language = 'lt' where id = ?", [accountantId]);
+    const cookie = await cookieFor(pool, accountantId, "accountant-lt-token");
+    const response = await exportRequest("month=2026-02", cookie);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Disposition")).toContain("iranga-2026-02.xlsx");
+    const workbook = await readWorkbook(await response.arrayBuffer());
+    expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual([
+      dictionaries.lt.excel.daysSheet,
+      dictionaries.lt.excel.countsSheet,
+    ]);
+    const days = workbook.getWorksheet(dictionaries.lt.excel.daysSheet)!;
+    const ladder = ["EQ-1005 Aluminium ladder"];
+    const headers: string[] = [];
+    days.getRow(1).eachCell((cell, col) => {
+      if (col > 1) headers.push(String(cell.value));
+    });
+    const ladderCol = headers.indexOf(ladder[0]) + 2;
+    expect(days.getRow(reportDayRow("2026-02-27")).getCell(ladderCol).value).toBe(
+      "Kaunas fit-out · Remontuojama",
+    );
+    const path = await createReportWorkbookFile({
+      i18n: lt,
+      query: parseReportQuery({ month: "2026-02" }),
+      report: await loadMonthReport(parseReportQuery({ month: "2026-02" }), utc("2026-03-15T10:00:00.000Z")),
+    });
+    try {
+      const file = new ExcelJS.Workbook();
+      await file.xlsx.readFile(path);
+      expect(file.title).toContain("2026 m. vasaris");
+    } finally {
+      await removeReportWorkbookFile(path);
     }
   });
 

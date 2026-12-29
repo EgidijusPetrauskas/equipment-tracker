@@ -8,6 +8,7 @@ import {
   type ReportPages,
   type ReportQuery,
 } from "@/app/reports/params";
+import { inLithuanianOrder } from "@/db/collation";
 import { db, getPool } from "@/db";
 import { locations } from "@/db/schema";
 import {
@@ -50,7 +51,7 @@ export async function loadReportFilterOptions(): Promise<ReportFilterOptions> {
   const locationRows = await db
     .select({ id: locations.id, name: locations.name, archived: locations.archived })
     .from(locations)
-    .orderBy(asc(locations.name));
+    .orderBy(asc(inLithuanianOrder(locations.name)));
   return { locations: locationRows };
 }
 
@@ -72,7 +73,7 @@ function asText(value: unknown): string | null {
 
 async function loadSites(): Promise<MonthSite[]> {
   const [rows] = await getPool().query<RowDataPacket[]>(
-    "SELECT id, name, kind FROM locations ORDER BY kind = 'warehouse' DESC, name ASC, id ASC",
+    "SELECT id, name, kind FROM locations ORDER BY kind = 'warehouse' DESC, name COLLATE utf8mb4_lithuanian_ci ASC, id ASC",
   );
   return rows.map((row) => ({ id: String(row.id), name: String(row.name) }));
 }
@@ -96,7 +97,7 @@ async function loadSubjects(query: ReportQuery, until: Date): Promise<MonthSubje
          ORDER BY s.inventory_number ASC, s.id ASC`
       : `SELECT s.id, s.name, NULL AS inventoryNumber, s.archived, s.updated_at AS updatedAt
          FROM ${table} s
-         ORDER BY s.name ASC, s.id ASC`,
+         ORDER BY s.name COLLATE utf8mb4_lithuanian_ci ASC, s.id ASC`,
     params,
   );
 

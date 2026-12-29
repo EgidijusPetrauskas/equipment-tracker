@@ -10,10 +10,11 @@ import {
   ReportQueryError,
   reportQueryFromSearchParams,
 } from "@/app/reports/params";
+import { errorText } from "@/i18n/errors";
+import { getI18n } from "@/i18n/server";
 import { isAuthError } from "@/lib/auth-errors";
 import { hasPermission } from "@/lib/permissions";
 import { requireUserFromHeaders } from "@/lib/session";
-import { text } from "@/lib/text";
 import { headers } from "next/headers";
 import { Readable } from "node:stream";
 
@@ -21,12 +22,13 @@ export async function GET(request: Request) {
   // headers() is a request-time API. The production build then leaves this
   // download for a real request instead of interrupting prerender on request.headers.
   const requestHeaders = await headers();
+  const i18n = await getI18n();
   let filePath: string | null = null;
   try {
     const user = await requireUserFromHeaders(requestHeaders);
     if (!hasPermission(user.role, "reports.export")) {
       return Response.json(
-        { error: text.common.noAccess },
+        { error: i18n.t.errors.noAccess },
         { status: 403, headers: { "Cache-Control": "private, no-store" } },
       );
     }
@@ -34,7 +36,7 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const query = parseReportQuery(reportQueryFromSearchParams(url.searchParams));
     const report = await loadMonthReport(query);
-    filePath = await createReportWorkbookFile({ query, report });
+    filePath = await createReportWorkbookFile({ i18n, query, report });
 
     const stream = openReportWorkbookFile(filePath);
     const cleanup = () => {
@@ -52,7 +54,7 @@ export async function GET(request: Request) {
       headers: {
         "Content-Type":
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "Content-Disposition": `attachment; filename="${exportFileName(query)}"`,
+        "Content-Disposition": `attachment; filename="${exportFileName(i18n.t, query)}"`,
         "Cache-Control": "private, no-store",
       },
     });
@@ -62,20 +64,20 @@ export async function GET(request: Request) {
     }
     if (error instanceof ReportQueryError) {
       return Response.json(
-        { error: error.message },
+        { error: errorText(i18n, error) },
         { status: 400, headers: { "Cache-Control": "private, no-store" } },
       );
     }
     if (isAuthError(error)) {
       const status = error.code === "FORBIDDEN" ? 403 : 401;
       return Response.json(
-        { error: error.message },
+        { error: errorText(i18n, error) },
         { status, headers: { "Cache-Control": "private, no-store" } },
       );
     }
     console.error(error);
     return Response.json(
-      { error: text.reports.excelFailed },
+      { error: i18n.t.errors.excelFailed },
       { status: 500, headers: { "Cache-Control": "private, no-store" } },
     );
   }

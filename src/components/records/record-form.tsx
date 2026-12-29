@@ -6,8 +6,8 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { useI18n } from "@/i18n/client";
 import type { ActionResult } from "@/lib/action-result";
-import { text } from "@/lib/text";
 
 export function TextField({
   label,
@@ -37,6 +37,7 @@ export function RecordForm({
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -65,7 +66,7 @@ export function RecordForm({
         </Alert>
       ) : null}
       <Button type="submit" className="h-11 px-4" disabled={pending}>
-        {pending ? text.common.saving : submitLabel}
+        {pending ? t.common.saving : submitLabel}
       </Button>
     </form>
   );

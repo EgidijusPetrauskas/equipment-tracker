@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { activityLog, user } from "@/db/schema";
+import { getI18n } from "@/i18n/server";
 import { describeActivity, redactActivityDetails } from "@/lib/activity-format";
 import { getAppTimezone } from "@/lib/env";
 import { requirePermission } from "@/lib/session";
@@ -66,6 +67,7 @@ export async function listActivity(input: {
   page?: number;
 }): Promise<{ rows: ActivityRow[]; total: number; page: number; pageSize: number }> {
   await requirePermission("activity.view");
+  const i18n = await getI18n();
   const page = Math.max(1, input.page ?? 1);
   const filters = [];
   if (input.actorUserId) {
@@ -112,7 +114,7 @@ export async function listActivity(input: {
       actorName: row.actorName,
       action: row.action,
       entityType: row.entityType,
-      sentence: describeActivity({
+      sentence: describeActivity(i18n, {
         actorName: row.actorName,
         action: row.action,
         entityType: row.entityType,

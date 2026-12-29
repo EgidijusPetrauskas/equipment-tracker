@@ -19,6 +19,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Card, CardContent } from "@/components/ui/card";
+import { useI18n } from "@/i18n/client";
+
 type ActivityView = {
   id: string;
   createdLabel: string;
@@ -35,7 +37,7 @@ export function ActivityPanel({
   filters,
 }: {
   people: { id: string; name: string }[];
-  types: string[];
+  types: { value: string; label: string }[];
   rows: ActivityView[];
   total: number;
   page: number;
@@ -43,6 +45,7 @@ export function ActivityPanel({
   filters: { person: string; type: string; from: string; to: string };
 }) {
   const router = useRouter();
+  const { t, plural } = useI18n();
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
   function go(next: Partial<typeof filters> & { page?: number }) {
@@ -64,9 +67,9 @@ export function ActivityPanel({
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <h2 className="font-heading text-xl font-semibold">Activity log</h2>
+        <h2 className="font-heading text-xl font-semibold">{t.activity.title}</h2>
         <p className="text-sm text-muted-foreground">
-          Newest changes first. Passwords and authenticator secrets are never shown.
+          {t.activity.description}
         </p>
       </div>
 
@@ -85,14 +88,14 @@ export function ActivityPanel({
         }}
       >
         <div className="grid gap-1.5">
-          <Label htmlFor="activity-person">Person</Label>
+          <Label htmlFor="activity-person">{t.activity.person}</Label>
           <select
             id="activity-person"
             name="person"
             defaultValue={filters.person}
             className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm"
           >
-            <option value="">Everyone</option>
+            <option value="">{t.activity.everyone}</option>
             {people.map((person) => (
               <option key={person.id} value={person.id}>
                 {person.name}
@@ -101,32 +104,32 @@ export function ActivityPanel({
           </select>
         </div>
         <div className="grid gap-1.5">
-          <Label htmlFor="activity-type">Type</Label>
+          <Label htmlFor="activity-type">{t.activity.type}</Label>
           <select
             id="activity-type"
             name="type"
             defaultValue={filters.type || "all"}
             className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm"
           >
-            <option value="all">All types</option>
+            <option value="all">{t.activity.allTypes}</option>
             {types.map((type) => (
-              <option key={type} value={type}>
-                {type}
+              <option key={type.value} value={type.value}>
+                {type.label}
               </option>
             ))}
           </select>
         </div>
         <div className="grid gap-1.5">
-          <Label htmlFor="activity-from">From</Label>
+          <Label htmlFor="activity-from">{t.activity.from}</Label>
           <Input id="activity-from" name="from" type="date" defaultValue={filters.from} />
         </div>
         <div className="grid gap-1.5">
-          <Label htmlFor="activity-to">To</Label>
+          <Label htmlFor="activity-to">{t.activity.to}</Label>
           <Input id="activity-to" name="to" type="date" defaultValue={filters.to} />
         </div>
         <div className="flex items-end">
           <Button type="submit" className="w-full">
-            Filter
+            {t.common.filter}
           </Button>
         </div>
       </form>
@@ -134,11 +137,11 @@ export function ActivityPanel({
       {rows.length === 0 ? (
         <Empty className="border">
           <EmptyHeader>
-            <EmptyTitle>No activity to show</EmptyTitle>
+            <EmptyTitle>{t.activity.emptyTitle}</EmptyTitle>
             <EmptyDescription>
               {total === 0 && !filters.person && filters.type === "all" && !filters.from && !filters.to
-                ? "Changes will appear here after people start using the app."
-                : "Nothing matches these filters. Clear them to see the full log."}
+                ? t.activity.empty
+                : t.activity.emptyFiltered}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -160,8 +163,8 @@ export function ActivityPanel({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>When</TableHead>
-                  <TableHead>What happened</TableHead>
+                  <TableHead>{t.activity.when}</TableHead>
+                  <TableHead>{t.activity.what}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -181,7 +184,7 @@ export function ActivityPanel({
 
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          {total} {total === 1 ? "entry" : "entries"}
+          {plural(t.counts.entries, total)}
         </p>
         <div className="flex gap-2">
           <Button
@@ -190,7 +193,7 @@ export function ActivityPanel({
             disabled={page <= 1}
             onClick={() => go({ page: page - 1 })}
           >
-            Previous
+            {t.common.previous}
           </Button>
           <Button
             type="button"
@@ -198,7 +201,7 @@ export function ActivityPanel({
             disabled={page >= pageCount}
             onClick={() => go({ page: page + 1 })}
           >
-            Next
+            {t.common.next}
           </Button>
         </div>
       </div>

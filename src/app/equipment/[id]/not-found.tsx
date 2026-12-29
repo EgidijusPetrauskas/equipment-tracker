@@ -1,8 +1,9 @@
 import { RecordsEmpty } from "@/components/records/page-states";
-import { text } from "@/lib/text";
+import { getI18n } from "@/i18n/server";
 
-export default function NotFound() {
-  const words = text.subjects.equipment;
+export default async function NotFound() {
+  const { t } = await getI18n();
+  const words = t.subjects.equipment;
   return (
     <RecordsEmpty
       title={words.notFoundTitle}

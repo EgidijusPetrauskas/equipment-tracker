@@ -3,36 +3,38 @@ import type { ReportPageData } from "@/app/reports/data";
 import { reportsPageHref, type ReportQuery } from "@/app/reports/params";
 import { RecordsEmpty } from "@/components/records/page-states";
 import { buttonVariants } from "@/components/ui/button";
+import type { Dictionary } from "@/i18n/dictionaries";
+import { getI18n } from "@/i18n/server";
+import { fill } from "@/i18n/text";
 import { formatMonth, cellLabel, type MonthReport } from "@/lib/month-report";
 import type { PageResult } from "@/lib/paging";
-import { text } from "@/lib/text";
 import { cn } from "@/lib/utils";
-
-const words = text.reports;
 
 function Pager({
   result,
   hrefFor,
   label,
+  t,
 }: {
   result: PageResult<unknown>;
   hrefFor: (page: number) => string;
-  label: (page: number, pages: number, total: number) => string;
+  label: string;
+  t: Dictionary;
 }) {
   if (result.pageCount <= 1) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <p className="text-muted-foreground">
-        {label(result.page, result.pageCount, result.total)}
+        {label}
       </p>
       {result.page > 1 ? (
         <Link href={hrefFor(result.page - 1)} className={cn(buttonVariants({ variant: "outline" }), "h-10")}>
-          {text.common.back}
+          {t.common.back}
         </Link>
       ) : null}
       {result.page < result.pageCount ? (
         <Link href={hrefFor(result.page + 1)} className={cn(buttonVariants({ variant: "outline" }), "h-10")}>
-          {text.common.next}
+          {t.common.next}
         </Link>
       ) : null}
     </div>
@@ -52,10 +54,13 @@ const sticky = "sticky left-0 z-10 border-r bg-background";
 function DaysTable({
   report,
   columns,
+  t,
 }: {
   report: MonthReport;
   columns: { id: string; label: string }[];
+  t: Dictionary;
 }) {
+  const words = t.reports;
   const indexOf = new Map(report.subjects.map((subject, index) => [subject.id, index]));
   return (
     <ScrollTable>
@@ -79,7 +84,7 @@ function DaysTable({
               const cell = report.cells[dayIndex]?.[indexOf.get(column.id) ?? -1] ?? null;
               return (
                 <td key={column.id} className="px-3 py-2 whitespace-nowrap">
-                  {cellLabel(cell)}
+                  {cellLabel(t, cell)}
                 </td>
               );
             })}
@@ -94,18 +99,21 @@ function CountsTable({
   report,
   rows,
   withRepair,
+  t,
 }: {
   report: MonthReport;
   rows: { id: string; label: string }[];
   withRepair: boolean;
+  t: Dictionary;
 }) {
+  const words = t.reports;
   const indexOf = new Map(report.subjects.map((subject, index) => [subject.id, index]));
   return (
     <ScrollTable>
       <thead>
         <tr className="border-b">
           <th className={cn(sticky, "px-3 py-2 text-left font-medium")}>
-            {text.excel.equipmentColumn}
+            {t.excel.equipmentColumn}
           </th>
           {report.sites.map((site) => (
             <th key={site.id} className="px-3 py-2 text-left font-medium whitespace-nowrap">
@@ -141,7 +149,7 @@ function CountsTable({
   );
 }
 
-export function ReportsResults({
+export async function ReportsResults({
   query,
   data,
 }: {
@@ -149,7 +157,9 @@ export function ReportsResults({
   data: ReportPageData;
 }) {
   const { report, columns, rows } = data;
-  const month = formatMonth(query.month);
+  const { t, locale } = await getI18n();
+  const words = t.reports;
+  const month = formatMonth(query.month, locale === "lt" ? "lt-LT" : "en-GB");
   const employees = query.view === "employees";
   const emptyTitle =
     query.view === "repairs"
@@ -173,31 +183,41 @@ export function ReportsResults({
       <section className="flex min-w-0 flex-col gap-3">
         <div>
           <h2 className="font-heading text-lg font-semibold">
-            {employees ? words.daysEmployeeTitle(month) : words.daysTitle(month)}
+            {employees ? fill(words.daysEmployeeTitle, { month }) : fill(words.daysTitle, { month })}
           </h2>
           <p className="text-sm text-muted-foreground">
             {employees ? words.daysEmployeeText : words.daysText}
           </p>
         </div>
-        <DaysTable report={report} columns={columns.rows} />
+        <DaysTable report={report} columns={columns.rows} t={t} />
         <Pager
           result={columns}
           hrefFor={(page) => href({ columnsPage: page })}
-          label={words.columnsPager}
+          label={fill(words.columnsPager, {
+            page: columns.page,
+            pages: columns.pageCount,
+            total: columns.total,
+          })}
+          t={t}
         />
       </section>
 
       {employees ? null : (
         <section className="flex min-w-0 flex-col gap-3">
           <div>
-            <h2 className="font-heading text-lg font-semibold">{words.countsTitle(month)}</h2>
+            <h2 className="font-heading text-lg font-semibold">{fill(words.countsTitle, { month })}</h2>
             <p className="text-sm text-muted-foreground">{words.countsText}</p>
           </div>
-          <CountsTable report={report} rows={rows.rows} withRepair />
+          <CountsTable report={report} rows={rows.rows} withRepair t={t} />
           <Pager
             result={rows}
             hrefFor={(page) => href({ rowsPage: page })}
-            label={words.rowsPager}
+            label={fill(words.rowsPager, {
+            page: rows.page,
+            pages: rows.pageCount,
+            total: rows.total,
+          })}
+          t={t}
           />
         </section>
       )}

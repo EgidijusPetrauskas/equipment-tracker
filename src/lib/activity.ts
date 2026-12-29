@@ -1,5 +1,6 @@
 import { activityLog } from "@/db/schema";
 import type { Database } from "@/db";
+import type { ActivityAction } from "@/lib/activity-format";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
@@ -7,7 +8,7 @@ export type ActivityWriter = Database | Transaction;
 
 export type ActivityInput = {
   actorUserId?: string | null;
-  action: string;
+  action: ActivityAction;
   entityType: string;
   entityId?: string | null;
   details?: unknown;

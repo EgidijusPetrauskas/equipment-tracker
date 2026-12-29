@@ -4,10 +4,17 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { formatDateTimeLocal, zonedDateTimeToUtc } from "@/app/move/datetime";
 import { db } from "@/db";
 import { lockLocationForUpdate, lockSubjectForUpdate, type Transaction } from "@/db/lock";
+import { inLithuanianOrder } from "@/db/collation";
 import { employees, items, locations } from "@/db/schema";
+import {
+  LocalizedError,
+  type ErrorParams,
+  type ErrorReason,
+  type FieldName,
+} from "@/i18n/errors";
 import { logActivity } from "@/lib/activity";
 import { getAppTimezone } from "@/lib/env";
-import { correct, MovementError, recordMovementIn } from "@/lib/movements";
+import { correct, recordMovementIn } from "@/lib/movements";
 import {
   clampPage,
   likeNeedle,
@@ -30,14 +37,13 @@ import {
   type PlacedRow,
 } from "@/lib/placements";
 import type { Subject } from "@/lib/subjects";
-import { text } from "@/lib/text";
 import { isCalendarDay } from "@/lib/timezone";
 
-export class RecordError extends Error {
+export class RecordError extends LocalizedError {
   readonly code: "invalid_input" | "not_found" | "conflict" | "archive_blocked";
 
-  constructor(code: RecordError["code"], message: string) {
-    super(message);
+  constructor(code: RecordError["code"], reason: ErrorReason, params?: ErrorParams) {
+    super(reason, params);
     this.name = "RecordError";
     this.code = code;
   }
@@ -94,29 +100,23 @@ const PHONE_MAX = 64;
 const NOTE_MAX = 2000;
 const NAMED_ITEMS = 5;
 
-const errors = text.recordErrors;
-const labels = text.records;
+const ENTITY_TYPES: Record<Subject, string> = { equipment: "item", employee: "employee" };
 
-const ACTIVITY: Record<Subject, { entityType: string; action: string }> = {
-  equipment: { entityType: "item", action: "equipment" },
-  employee: { entityType: "employee", action: "employee" },
-};
-
-function requiredText(value: unknown, label: string, max: number): string {
-  const trimmed = optionalText(value, label, max);
-  if (!trimmed) throw new RecordError("invalid_input", errors.required(label));
+function requiredText(value: unknown, field: FieldName, max: number): string {
+  const trimmed = optionalText(value, field, max);
+  if (!trimmed) throw new RecordError("invalid_input", "fieldRequired", { field });
   return trimmed;
 }
 
-function optionalText(value: unknown, label: string, max: number): string | null {
+function optionalText(value: unknown, field: FieldName, max: number): string | null {
   if (value == null) return null;
   if (typeof value !== "string") {
-    throw new RecordError("invalid_input", errors.notText(label));
+    throw new RecordError("invalid_input", "fieldNotText", { field });
   }
   const trimmed = value.trim();
   if (!trimmed) return null;
   if (trimmed.length > max) {
-    throw new RecordError("invalid_input", errors.tooLong(label, max));
+    throw new RecordError("invalid_input", "fieldTooLong", { field, max });
   }
   return trimmed;
 }
@@ -126,11 +126,11 @@ export function parsePurchaseValue(value: unknown): string | null {
   const raw = String(value).trim().replace(",", ".");
   if (!raw) return null;
   if (!/^\d+(\.\d{1,2})?$/.test(raw)) {
-    throw new RecordError("invalid_input", errors.purchaseFormat);
+    throw new RecordError("invalid_input", "purchaseValueFormat");
   }
   const amount = Number(raw);
   if (amount > 9_999_999_999.99) {
-    throw new RecordError("invalid_input", errors.purchaseTooLarge);
+    throw new RecordError("invalid_input", "purchaseValueTooLarge");
   }
   return amount.toFixed(2);
 }
@@ -144,7 +144,7 @@ export function parseAppDateTimeLocal(
   if (!trimmed) return undefined;
   const [, hour, minute] = /T(\d{2}):(\d{2})$/.exec(trimmed) ?? [];
   if (!isCalendarDay(trimmed.slice(0, 10)) || !hour || Number(hour) > 23 || Number(minute) > 59) {
-    throw new RecordError("invalid_input", errors.badDateTime);
+    throw new RecordError("invalid_input", "dateTimeInvalid");
   }
   return zonedDateTimeToUtc(trimmed, timeZone);
 }
@@ -158,37 +158,42 @@ export function toDateTimeLocalValue(
 
 function readEquipmentFields(input: EquipmentFields) {
   return {
-    inventoryNumber: requiredText(input.inventoryNumber, labels.inventoryNumber, INVENTORY_MAX),
-    name: requiredText(input.name, labels.name, NAME_MAX),
-    serialNumber: optionalText(input.serialNumber, labels.serialNumber, SERIAL_MAX),
+    inventoryNumber: requiredText(input.inventoryNumber, "inventoryNumber", INVENTORY_MAX),
+    name: requiredText(input.name, "name", NAME_MAX),
+    serialNumber: optionalText(input.serialNumber, "serialNumber", SERIAL_MAX),
     purchaseValue: parsePurchaseValue(input.purchaseValue),
   };
 }
 
 function readEmployeeFields(input: EmployeeFields) {
   return {
-    name: requiredText(input.name, labels.name, NAME_MAX),
-    phone: optionalText(input.phone, labels.phone, PHONE_MAX),
+    name: requiredText(input.name, "employeeName", NAME_MAX),
+    phone: optionalText(input.phone, "phone", PHONE_MAX),
   };
 }
 
 function rethrowDuplicate(error: unknown): never {
   for (let current = error; current instanceof Error; current = current.cause) {
     if (current.message.includes("items_inventory_number_uidx")) {
-      throw new RecordError("conflict", errors.inventoryNumberUsed);
+      throw new RecordError("conflict", "inventoryNumberTaken");
     }
     if (current.message.includes("locations_name_uidx")) {
-      throw new RecordError("conflict", errors.siteNameUsed);
+      throw new RecordError("conflict", "siteNameTaken");
     }
   }
   throw error;
 }
 
+function subjectNotFound(subject: Subject): RecordError {
+  return new RecordError(
+    "not_found",
+    subject === "equipment" ? "equipmentNotFound" : "employeeNotFound",
+  );
+}
+
 async function requireSubject(subject: Subject, id: string): Promise<PlacedRow> {
   const row = await getPlacement(subject, id);
-  if (!row) {
-    throw new RecordError("not_found", text.movementErrors.subjectMissing[subject]);
-  }
+  if (!row) throw subjectNotFound(subject);
   return row;
 }
 
@@ -202,8 +207,8 @@ async function logSubject(
 ) {
   await logActivity(tx, {
     actorUserId,
-    action: `${ACTIVITY[subject].action}.${verb}`,
-    entityType: ACTIVITY[subject].entityType,
+    action: `${subject}.${verb}`,
+    entityType: ENTITY_TYPES[subject],
     entityId: id,
     details,
   });
@@ -254,7 +259,7 @@ async function createSubject(
         toLocationId: placement.toLocationId,
         employeeId: placement.employeeId,
         effectiveAt: placement.effectiveAt,
-        note: optionalText(placement.note, text.common.note, NOTE_MAX),
+        note: optionalText(placement.note, "note", NOTE_MAX),
       });
     });
   } catch (error) {
@@ -298,7 +303,7 @@ export async function updateEquipment(
 ): Promise<void> {
   const row = await requireSubject("equipment", itemId);
   if (row.archived) {
-    throw new RecordError("archive_blocked", errors.restoreFirst.equipment);
+    throw new RecordError("archive_blocked", "restoreEquipmentFirst");
   }
   const fields = readEquipmentFields(input);
   try {
@@ -321,7 +326,7 @@ export async function updateEmployee(
 ): Promise<void> {
   const row = await requireSubject("employee", employeeId);
   if (row.archived) {
-    throw new RecordError("archive_blocked", errors.restoreFirst.employee);
+    throw new RecordError("archive_blocked", "restoreEmployeeFirst");
   }
   const fields = readEmployeeFields(input);
   await db.transaction(async (tx) => {
@@ -353,19 +358,17 @@ export async function archiveSubject(
     await lockSubjectForUpdate(tx, subject, id);
     const read = readInside(tx);
     const [row] = await listPlacements(subject, { ids: [id] }, undefined, read);
-    if (!row) {
-      throw new RecordError("not_found", text.movementErrors.subjectMissing[subject]);
-    }
-    if (row.archived) throw new RecordError("conflict", errors.alreadyArchived);
+    if (!row) throw subjectNotFound(subject);
+    if (row.archived) throw new RecordError("conflict", "alreadyArchived");
 
     if (subject === "equipment" && row.inRepair) {
-      throw new RecordError("archive_blocked", errors.equipmentInRepair(row.name));
+      throw new RecordError("archive_blocked", "equipmentInRepair", { name: row.name });
     }
     if (subject === "equipment" && row.locationName && row.locationKind !== "warehouse") {
-      throw new RecordError(
-        "archive_blocked",
-        errors.equipmentStillPlaced(row.name, row.locationName),
-      );
+      throw new RecordError("archive_blocked", "equipmentStillPlaced", {
+        name: row.name,
+        place: row.locationName,
+      });
     }
     if (subject === "employee") {
       const held = await listPlacements("equipment", { holderId: id }, undefined, read);
@@ -373,9 +376,11 @@ export async function archiveSubject(
         const named = held
           .slice(0, NAMED_ITEMS)
           .map((item) => `${item.inventoryNumber} ${item.name}`);
+        const more = held.length - named.length;
         throw new RecordError(
           "archive_blocked",
-          errors.employeeHasEquipment(row.name, named, held.length - named.length),
+          more > 0 ? "employeeHasMoreEquipment" : "employeeHasEquipment",
+          { name: row.name, items: named.join(", "), more },
         );
       }
       if (row.locationId) {
@@ -400,7 +405,7 @@ export async function restoreSubject(
   id: string,
 ): Promise<void> {
   const row = await requireSubject(subject, id);
-  if (!row.archived) throw new RecordError("conflict", errors.alreadyActive);
+  if (!row.archived) throw new RecordError("conflict", "alreadyActive");
   await db.transaction(async (tx) => {
     await setArchived(tx, subject, id, false);
     await logSubject(tx, actorUserId, subject, "restore", id, activityDetails(row));
@@ -449,7 +454,7 @@ export async function listSites(filters: {
     .select(siteColumns)
     .from(locations)
     .where(where)
-    .orderBy(warehouseFirst, asc(locations.name), asc(locations.id))
+    .orderBy(warehouseFirst, asc(inLithuanianOrder(locations.name)), asc(locations.id))
     .limit(RECORD_PAGE_SIZE)
     .offset(pageOffset(page));
   return {
@@ -489,12 +494,12 @@ export async function listPlaceOptions(): Promise<PlaceOption[]> {
     .select({ id: locations.id, name: locations.name, kind: locations.kind })
     .from(locations)
     .where(eq(locations.archived, false))
-    .orderBy(warehouseFirst, asc(locations.name));
+    .orderBy(warehouseFirst, asc(inLithuanianOrder(locations.name)));
 }
 
 async function requireSite(locationId: string): Promise<SiteRow> {
   const site = await getSite(locationId);
-  if (!site) throw new RecordError("not_found", errors.siteMissing);
+  if (!site) throw new RecordError("not_found", "siteNotFound");
   return site;
 }
 
@@ -516,8 +521,8 @@ async function logSite(
 
 function readSiteFields(input: { name: string; address?: string | null }) {
   return {
-    name: requiredText(input.name, text.sites.name, NAME_MAX),
-    address: optionalText(input.address, text.sites.address, ADDRESS_MAX),
+    name: requiredText(input.name, "siteName", NAME_MAX),
+    address: optionalText(input.address, "address", ADDRESS_MAX),
   };
 }
 
@@ -552,7 +557,7 @@ export async function updateSite(
   input: { name: string; address?: string | null },
 ): Promise<void> {
   const site = await requireSite(locationId);
-  if (site.archived) throw new RecordError("archive_blocked", errors.restoreFirst.site);
+  if (site.archived) throw new RecordError("archive_blocked", "restoreSiteFirst");
   const fields = readSiteFields(input);
   try {
     await db.transaction(async (tx) => {
@@ -569,9 +574,9 @@ export async function updateSite(
 
 export async function archiveSite(actorUserId: string, locationId: string): Promise<void> {
   const site = await requireSite(locationId);
-  if (site.archived) throw new RecordError("conflict", errors.alreadyArchived);
+  if (site.archived) throw new RecordError("conflict", "alreadyArchived");
   if (site.kind === "warehouse") {
-    throw new RecordError("archive_blocked", errors.warehouseArchive);
+    throw new RecordError("archive_blocked", "warehouseNotArchivable");
   }
   await db.transaction(async (tx) => {
     await lockLocationForUpdate(tx, locationId);
@@ -579,7 +584,17 @@ export async function archiveSite(actorUserId: string, locationId: string): Prom
     const equipment = await countPlacements("equipment", { place: locationId }, read);
     const people = await countPlacements("employee", { place: locationId }, read);
     if (equipment + people > 0) {
-      throw new RecordError("archive_blocked", errors.siteInUse(site.name, equipment, people));
+      const reason =
+        people === 0
+          ? "siteHasEquipment"
+          : equipment === 0
+            ? "siteHasEmployees"
+            : "siteHasEquipmentAndEmployees";
+      throw new RecordError("archive_blocked", reason, {
+        name: site.name,
+        equipment: { count: equipment, of: "items" },
+        employees: { count: people, of: "employees" },
+      });
     }
     await tx
       .update(locations)
@@ -591,7 +606,7 @@ export async function archiveSite(actorUserId: string, locationId: string): Prom
 
 export async function restoreSite(actorUserId: string, locationId: string): Promise<void> {
   const site = await requireSite(locationId);
-  if (!site.archived) throw new RecordError("conflict", errors.alreadyActive);
+  if (!site.archived) throw new RecordError("conflict", "alreadyActive");
   await db.transaction(async (tx) => {
     await tx
       .update(locations)
@@ -625,17 +640,4 @@ export async function correctMovement(
       },
     },
   );
-}
-
-export function publicErrorMessage(error: unknown): string {
-  if (error instanceof MovementError || error instanceof RecordError) {
-    return error.message;
-  }
-  if (
-    error instanceof Error &&
-    (error.name === "CrossSiteRequestError" || error.name === "AuthError")
-  ) {
-    return error.message;
-  }
-  return text.common.unexpected;
 }

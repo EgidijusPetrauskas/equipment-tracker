@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useI18n } from "@/i18n/client";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,7 +15,6 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import type { ActionResult } from "@/lib/action-result";
-import { text } from "@/lib/text";
 
 export function ConfirmAction({
   label,
@@ -28,6 +28,7 @@ export function ConfirmAction({
   action: () => Promise<ActionResult>;
 }) {
   const router = useRouter();
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -69,7 +70,7 @@ export function ConfirmAction({
             className="h-11 px-4"
             onClick={() => setOpen(false)}
           >
-            {text.common.cancel}
+            {t.common.cancel}
           </Button>
           <Button
             type="button"
@@ -77,7 +78,7 @@ export function ConfirmAction({
             disabled={pending}
             onClick={submit}
           >
-            {pending ? text.common.saving : label}
+            {pending ? t.common.saving : label}
           </Button>
         </DialogFooter>
       </DialogContent>

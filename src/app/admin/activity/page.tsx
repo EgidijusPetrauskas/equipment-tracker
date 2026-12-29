@@ -1,5 +1,6 @@
-import { formatDateTime } from "@/lib/format";
+import { getI18n } from "@/i18n/server";
 import { requireAdminPage } from "@/lib/session";
+import { activityTypeLabel } from "@/lib/activity-format";
 import {
   endOfZonedDay,
   listActivity,
@@ -22,6 +23,7 @@ export default async function AdminActivityPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   await requireAdminPage();
+  const i18n = await getI18n();
   const params = await searchParams;
   const actorUserId = first(params.person);
   const entityType = first(params.type) || "all";
@@ -44,10 +46,10 @@ export default async function AdminActivityPage({
   return (
     <ActivityPanel
       people={users.map((user) => ({ id: user.id, name: user.name }))}
-      types={types}
+      types={types.map((type) => ({ value: type, label: activityTypeLabel(i18n, type) }))}
       rows={activity.rows.map((row) => ({
         id: row.id,
-        createdLabel: formatDateTime(row.createdAt),
+        createdLabel: i18n.dateTime(row.createdAt),
         sentence: row.sentence,
       }))}
       total={activity.total}
