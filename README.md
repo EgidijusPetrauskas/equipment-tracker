@@ -69,6 +69,25 @@ npm start
 
 Tests use `TEST_DATABASE_URL` and a real MariaDB database. They do not use the sample-data database.
 
+## Admin screens
+
+Only admins can open `/admin`. From there they can add users, change roles, disable or enable access, reset a password, and reset an authenticator for someone who lost their phone. A temporary password is shown once, with a copy button. The last active admin cannot be disabled or demoted, because the company would then have no one who can manage users.
+
+The company timezone is shown on the admin overview. Change it with `APP_TIMEZONE` on the hosting. There is no timezone editor in the app.
+
+The activity log lists readable sentences, newest first, with filters for person, type, and date.
+
+## If the only admin loses their authenticator
+
+The owner cannot run commands on Hostinger. Recovery uses the same build step that creates the first admin:
+
+1. In the hosting environment variables, set `ADMIN_2FA_RESET_EMAIL` to the admin’s email and `ADMIN_2FA_RESET_SECRET` to a new random string of at least 16 characters.
+2. Redeploy. The build clears that admin’s authenticator, backup codes, and sessions.
+3. Sign in with the admin password. The app then asks the admin to set up a new authenticator.
+4. Remove both recovery variables and redeploy again.
+
+The same secret cannot reset two-factor a second time, even if the variables are left in place. Use a new secret if recovery is needed again.
+
 ## Auth notes for Hostinger
 
 Set `BETTER_AUTH_URL` to the public `https://` site address. Better Auth checks the browser `Origin` against that URL, not against the proxy `Host` header. State-changing requests are refused when `Sec-Fetch-Site` is present and is neither `same-origin` nor `none`. Login limits live in the `rate_limit` table and read the client IP from `X-Real-IP` or the first `X-Forwarded-For` hop.

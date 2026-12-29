@@ -210,6 +210,10 @@ The same Hostinger limit applies: you cannot rely on typing `npm run admin:creat
 
 Hostinger can run a JavaScript file from a deployed Node.js app with a cron job, and **Run now** starts that job immediately. A cron job does not receive the website’s environment variables unless the command loads the variables file. The command must be 255 characters or shorter, and the job is stopped after 30 minutes. See [How to run cron jobs for Node.js websites](https://www.hostinger.com/support/how-to-run-cron-jobs-for-node-js-websites-at-hostinger/) and [Cron Jobs](https://docs.hostinger.com/websites/cron-jobs).
 
+The production `build` script runs migrations and then `admin:ensure`. If `ADMIN_EMAIL` and `ADMIN_INITIAL_PASSWORD` are set and no admin exists yet, that step creates the first admin. You do not type `admin:create` yourself.
+
+If the only admin later loses their authenticator, set `ADMIN_2FA_RESET_EMAIL` and `ADMIN_2FA_RESET_SECRET` (at least 16 characters), redeploy, sign in with the password, set up a new authenticator, then remove those two variables. The same secret cannot be used twice.
+
 **Recheck against the finished app.** This guide cannot honestly give the click-by-click admin step until the finished app shows how `admin:create` is meant to run on Hostinger. Use the finished app’s own instructions when they exist. Until then:
 
 1. Do not open a public registration page. The app is not meant to have one.
