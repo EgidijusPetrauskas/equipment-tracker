@@ -13,12 +13,16 @@ import {
 import { isAuthError } from "@/lib/auth-errors";
 import { hasPermission } from "@/lib/permissions";
 import { requireUserFromHeaders } from "@/lib/session";
+import { headers } from "next/headers";
 import { Readable } from "node:stream";
 
 export async function GET(request: Request) {
+  // headers() is a request-time API. The production build then leaves this
+  // download for a real request instead of interrupting prerender on request.headers.
+  const requestHeaders = await headers();
   let filePath: string | null = null;
   try {
-    const user = await requireUserFromHeaders(request.headers);
+    const user = await requireUserFromHeaders(requestHeaders);
     if (!hasPermission(user.role, "reports.export")) {
       return Response.json(
         { error: "You do not have access to this action." },

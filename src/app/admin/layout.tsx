@@ -9,9 +9,7 @@ const LINKS = [
 
 export default async function AdminLayout({
   children,
-}: {
-  children: React.ReactNode;
-}) {
+}: LayoutProps<"/admin">) {
   await requireAdminPage();
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">

@@ -468,6 +468,7 @@ describe("direct access control", () => {
     async function exportAs(cookie: string | null) {
       const headers = new Headers();
       if (cookie) headers.set("cookie", cookie);
+      headerState.current = headers;
       return exportReport(
         new Request(`${AUTH_ORIGIN}/reports/export?${query}`, { headers }),
       );

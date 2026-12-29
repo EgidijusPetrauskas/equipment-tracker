@@ -1,7 +1,7 @@
 import ExcelJS from "exceljs";
 import { makeSignature } from "better-auth/crypto";
 import mysql from "mysql2/promise";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/reports/export/route";
 import { loadReportData } from "@/app/reports/data";
 import {
@@ -29,6 +29,14 @@ import {
   seedBaseRecords,
   utc,
 } from "./db-fixture";
+
+const headerState = {
+  current: new Headers(),
+};
+
+vi.mock("next/headers", () => ({
+  headers: async () => headerState.current,
+}));
 
 const accountantId = "22222222-2222-4222-8222-222222222222";
 const adminId = "33333333-3333-4333-8333-333333333333";
@@ -85,6 +93,7 @@ async function cookieFor(pool: mysql.Pool, userId: string, token: string) {
 async function exportRequest(query: string, cookie?: string) {
   const headers = new Headers();
   if (cookie) headers.set("cookie", cookie);
+  headerState.current = headers;
   return GET(new Request(`http://127.0.0.1:43147/reports/export?${query}`, { headers }));
 }
 
