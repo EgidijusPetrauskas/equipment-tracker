@@ -271,6 +271,19 @@ export const movements = mysqlTable(
   ],
 );
 
+export const movementSubmissions = mysqlTable(
+  "movement_submissions",
+  {
+    requestId: varchar("request_id", { length: 36 }).primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    movementId: varchar("movement_id", { length: 36 }),
+    createdAt: utcDateTime("created_at").notNull(),
+  },
+  (table) => [index("movement_submissions_user_id_idx").on(table.userId)],
+);
+
 export const activityLog = mysqlTable(
   "activity_log",
   {
@@ -303,5 +316,6 @@ export const schema = {
   employees,
   items,
   movements,
+  movementSubmissions,
   activityLog,
 };

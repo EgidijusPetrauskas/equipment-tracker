@@ -49,6 +49,7 @@ export async function openPool() {
 
 export async function clearAppTables(pool: mysql.Pool) {
   await pool.query("set foreign_key_checks = 0");
+  await pool.query("delete from movement_submissions");
   await pool.query("delete from movements");
   await pool.query("delete from items");
   await pool.query("delete from employees");
