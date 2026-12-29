@@ -129,11 +129,20 @@ describe("language choice", () => {
       "Zita",
       "Žana",
     ]);
+    await pool.query("delete from locations where kind = 'site'");
+    for (const name of ["Žirmūnai", "Šiauliai", "Kaunas", "Alytus"]) {
+      await pool.query(
+        "insert into locations (id, kind, name, archived, created_at, updated_at) values (?, 'site', ?, 0, ?, ?)",
+        [crypto.randomUUID(), name, now, now],
+      );
+    }
     const options = await loadReportFilterOptions();
     expect(options.locations.map((row) => row.name)).toEqual([
-      "Kaunas fit-out",
-      "Main warehouse",
-      "Vilnius office renovation",
+      "Alytus",
+      "Kaunas",
+      "Sandėlis",
+      "Šiauliai",
+      "Žirmūnai",
     ]);
     for (const search of ["sarunas", "ŠARŪNAS", "šarūn"]) {
       const found = await pagePlacements("employee", { search });

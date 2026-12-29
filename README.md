@@ -30,7 +30,7 @@ Sign-in is limited per account, even if the visitor changes the address headers.
 
 ## Languages
 
-The app is in Lithuanian. Each person can switch to English on the account page or the login page. The choice is saved on their user, so it follows them to other devices. Before sign-in it is kept in a cookie. Web addresses are the same in both languages.
+The app is in Lithuanian. Each person can switch to English on the account page or the login page. The choice is saved on their user, so it follows them to other devices. Before sign-in it is kept in a cookie. Web addresses are the same in both languages. Screens, repairs, the monthly report, and the Excel file all follow that choice.
 
 All text is in `src/i18n/messages/lt.json` and `src/i18n/messages/en.json`. To add a message, put the same key in both files. A key that is missing from one of them fails `npm run typecheck`. Use `getI18n()` from `src/i18n/server.ts` in server code and `useI18n()` from `src/i18n/client.tsx` in client components. Counted text needs the forms `one`, `few` and `other`. Server code throws errors with a reason from the `errors` section, and the reason is translated when it is shown.
 

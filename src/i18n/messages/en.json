@@ -687,7 +687,7 @@
     "alreadyPlaced": "{name} was already at {actual} on {when}. Use Move instead.",
     "alreadyPlacedUnknown": "{name} was already at a site on {when}. Use Move instead.",
     "laterMovement": "This does not fit with a later movement of {name} on {when}. Correct that one first.",
-    "movementTypeInvalid": "Choose a valid movement type.",
+    "movementTypeInvalid": "Choose what kind of move this is.",
     "requestIdMissing": "This move is missing a request id.",
     "moveSaving": "This move is already being saved. Wait a moment.",
     "moveNotSaved": "The move could not be saved. Try again.",

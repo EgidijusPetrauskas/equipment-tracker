@@ -259,7 +259,7 @@ Do this on a phone and on a computer, on the live domain.
 3. Sign in as the first admin, with the authenticator code.
 4. Add one site, one employee, and one piece of equipment. The last two forms ask for the site.
 5. Record one move, then open the item and confirm the move is in its history.
-6. Open the month report, pick this month, and download the Excel file. Open the file and confirm it has two sheets: Days, and Days per site.
+6. Open the month report, pick this month, and download the Excel file. Open the file and confirm it has two sheets. In Lithuanian they are Dienos and Dienos pagal vietas. In English they are Days and Days per site.
 7. Sign out, then sign in again.
 8. If something fails, open **Runtime Logs** on the website dashboard and **Deployments** for the build log. A green build can still fail to start if a setting is missing. See [Creating a Node.js App](https://docs.hostinger.com/node.js/creating-an-app).
 

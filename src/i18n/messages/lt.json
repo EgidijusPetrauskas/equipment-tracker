@@ -687,7 +687,7 @@
     "alreadyPlaced": "{name} {when} jau buvo čia: „{actual}“. Naudokite „Perkelti“.",
     "alreadyPlacedUnknown": "{name} {when} jau turėjo nurodytą vietą. Naudokite „Perkelti“.",
     "laterMovement": "Tai nesutampa su vėlesniu judėjimu: {name}, {when}. Pirmiausia ištaisykite jį.",
-    "movementTypeInvalid": "Pasirinkite tinkamą judėjimo rūšį.",
+    "movementTypeInvalid": "Pasirinkite, koks tai judėjimas.",
     "requestIdMissing": "Išsaugoti nepavyko. Įkelkite puslapį iš naujo ir bandykite dar kartą.",
     "moveSaving": "Šis judėjimas jau išsaugomas. Šiek tiek palaukite.",
     "moveNotSaved": "Judėjimo išsaugoti nepavyko. Bandykite dar kartą.",
