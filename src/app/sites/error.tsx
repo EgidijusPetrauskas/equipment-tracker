@@ -1,6 +1,7 @@
 "use client";
 
 import { RecordsError } from "@/components/records/page-states";
+import { text } from "@/lib/text";
 
 export default function Error({
   retry,
@@ -8,5 +9,5 @@ export default function Error({
   error: Error & { digest?: string };
   retry: () => void;
 }) {
-  return <RecordsError title="Sites could not be loaded" retry={retry} />;
+  return <RecordsError title={text.sites.failedTitle} retry={retry} />;
 }

@@ -3,7 +3,6 @@ import {
   formatDate,
   formatDateTime,
   formatEuro,
-  formatQuantity,
   movementTypeLabel,
 } from "@/lib/format";
 
@@ -21,12 +20,12 @@ describe("display helpers", () => {
     expect(formatEuro("")).toBe("—");
   });
 
-  it("formats quantities with units and movement labels", () => {
-    expect(formatQuantity(15, "pcs")).toBe("15 pcs");
-    expect(formatQuantity(10, "m")).toBe("10 m");
-    expect(movementTypeLabel("receive")).toBe("Received");
-    expect(movementTypeLabel("return")).toBe("Returned to warehouse");
-    expect(movementTypeLabel("use")).toBe("Used or installed");
-    expect(movementTypeLabel("correction")).toBe("Correction");
+  it("names a movement for equipment and for employees", () => {
+    expect(movementTypeLabel("equipment", "receive")).toBe("Added");
+    expect(movementTypeLabel("equipment", "return")).toBe("Returned to warehouse");
+    expect(movementTypeLabel("equipment", "use")).toBe("Written off");
+    expect(movementTypeLabel("employee", "receive")).toBe("Set to a site");
+    expect(movementTypeLabel("employee", "use")).toBe("Left the company");
+    expect(movementTypeLabel("employee", "correction")).toBe("Correction");
   });
 });

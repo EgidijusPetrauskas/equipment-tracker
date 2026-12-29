@@ -7,6 +7,7 @@ import {
   resetDatabase,
   seedBaseRecords,
 } from "./db-fixture";
+import { item, person, place } from "./movement-helpers";
 
 const activityState = {
   failNext: false,
@@ -24,9 +25,8 @@ vi.mock("@/lib/activity", async () => {
     ) => {
       if (
         activityState.failNext &&
-        (input.action === "equipment.receive" ||
-          input.action === "movement.correct" ||
-          input.action === "movement.record")
+        (input.action === "movement.correct" ||
+          input.action === "employee.archive")
       ) {
         activityState.failNext = false;
         throw new Error("activity log write failed");
@@ -55,77 +55,59 @@ describe("movement activity log transactions", () => {
     await pool.end();
   });
 
-  it("rolls back a receive when the activity log write fails", async () => {
-    const { receiveMoreStock } = await import("@/lib/records");
-    const { receive } = await import("@/lib/movements");
-    await receive(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 4,
-      toLocationId: ids.warehouse,
-    });
+  async function movementTypes() {
+    const [rows] = await pool.query<mysql.RowDataPacket[]>("select type from movements");
+    return rows.map((row) => row.type);
+  }
 
-    activityState.failNext = true;
-    await expect(
-      receiveMoreStock(ids.manager, ids.helmet, {
-        toLocationId: ids.warehouse,
-        quantity: 3,
-      }),
-    ).rejects.toThrow("activity log write failed");
-
-    const [moves] = await pool.query<mysql.RowDataPacket[]>(
-      "select quantity from movements where item_id = ?",
-      [ids.helmet],
-    );
-    expect(moves).toHaveLength(1);
-    expect(Number(moves[0]?.quantity)).toBe(4);
-
-    const [logs] = await pool.query<mysql.RowDataPacket[]>(
-      "select id from activity_log where action = 'equipment.receive'",
-    );
-    expect(logs).toHaveLength(0);
-  });
+  async function loggedActions() {
+    const [rows] = await pool.query<mysql.RowDataPacket[]>("select action from activity_log");
+    return rows.map((row) => row.action);
+  }
 
   it("rolls back a correction when the activity log write fails", async () => {
     const { correctMovement } = await import("@/lib/records");
-    const { receive } = await import("@/lib/movements");
-    const received = await receive(ids.manager, {
-      itemId: ids.hammer,
-      quantity: 1,
-      toLocationId: ids.warehouse,
-    });
-
+    const received = await place(item(ids.hammer), ids.warehouse);
     activityState.failNext = true;
-    await expect(
-      correctMovement(ids.manager, received.id, "Entered twice"),
-    ).rejects.toThrow("activity log write failed");
-
-    const [moves] = await pool.query<mysql.RowDataPacket[]>(
-      "select type from movements where item_id = ?",
-      [ids.hammer],
+    await expect(correctMovement(ids.manager, received.id, "Entered twice")).rejects.toThrow(
+      "activity log write failed",
     );
-    expect(moves.map((row) => row.type)).toEqual(["receive"]);
+    expect(await movementTypes()).toEqual(["receive"]);
+    expect(await loggedActions()).toEqual([]);
 
-    const [logs] = await pool.query<mysql.RowDataPacket[]>(
-      "select id from activity_log where action = 'movement.correct'",
-    );
-    expect(logs).toHaveLength(0);
+    await correctMovement(ids.manager, received.id, "Entered twice");
+    expect((await movementTypes()).sort()).toEqual(["correction", "receive"]);
+    expect(await loggedActions()).toEqual(["movement.correct"]);
   });
 
-  it("writes the receive log in the same successful save", async () => {
-    const { receiveMoreStock } = await import("@/lib/records");
-    await receiveMoreStock(ids.manager, ids.helmet, {
-      toLocationId: ids.warehouse,
-      quantity: 5,
-    });
-    const [moves] = await pool.query<mysql.RowDataPacket[]>(
-      "select id from movements where item_id = ?",
-      [ids.helmet],
+  it("does not record that an employee left when archiving them fails", async () => {
+    const { archiveSubject } = await import("@/lib/records");
+    await place(person(ids.jonas), ids.vilnius);
+    activityState.failNext = true;
+    await expect(archiveSubject(ids.manager, "employee", ids.jonas)).rejects.toThrow(
+      "activity log write failed",
     );
-    const [logs] = await pool.query<mysql.RowDataPacket[]>(
-      "select action from activity_log where entity_id = ?",
-      [ids.helmet],
+    expect(await movementTypes()).toEqual(["receive"]);
+    const [rows] = await pool.query<mysql.RowDataPacket[]>(
+      "select archived from employees where id = ?",
+      [ids.jonas],
     );
-    expect(moves).toHaveLength(1);
-    expect(logs.map((row) => row.action)).toEqual(["equipment.receive"]);
+    expect(Boolean(rows[0]?.archived)).toBe(false);
+  });
+
+  it("does not keep a new record when its site is refused", async () => {
+    const { createEquipment } = await import("@/lib/records");
+    await expect(
+      createEquipment(ids.manager, {
+        inventoryNumber: "EQ-9",
+        name: "Drill",
+        placement: { toLocationId: "missing" },
+      }),
+    ).rejects.toThrow("That site was not found.");
+    const [rows] = await pool.query<mysql.RowDataPacket[]>(
+      "select id from items where inventory_number = 'EQ-9'",
+    );
+    expect(rows).toHaveLength(0);
+    expect(await loggedActions()).toEqual([]);
   });
 });

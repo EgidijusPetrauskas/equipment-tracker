@@ -17,6 +17,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
+    "db:reset": "tsx src/db/reset.ts",
     "admin:create": "tsx src/db/create-admin.ts",
     "admin:ensure": "tsx src/db/ensure-admin.ts",
     "auth:totp": "tsx scripts/print-totp.ts"

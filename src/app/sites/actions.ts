@@ -8,7 +8,6 @@ import {
 import {
   archiveSite,
   createSite,
-  deleteSite,
   restoreSite,
   updateSite,
 } from "@/lib/records";
@@ -59,15 +58,5 @@ export async function restoreSiteAction(locationId: string): Promise<ActionResul
       await restoreSite(actorUserId, locationId);
     },
     [`/sites/${locationId}`],
-  );
-}
-
-export async function deleteSiteAction(locationId: string): Promise<ActionResult> {
-  return runRecordAction(
-    "sites.write",
-    async (actorUserId) => {
-      await deleteSite(actorUserId, locationId);
-    },
-    ["/sites"],
   );
 }

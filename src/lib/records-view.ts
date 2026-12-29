@@ -1,27 +1,24 @@
 import "server-only";
 
 import { hasPermission } from "@/lib/permissions";
-import { requireAppPage, type SessionUser } from "@/lib/session";
+import { requireAppPage } from "@/lib/session";
+import type { Subject } from "@/lib/subjects";
 
 export type RecordsViewer = {
-  user: SessionUser | null;
-  error: string | null;
-  canWriteEquipment: boolean;
-  canWriteSites: boolean;
-  canWriteEmployees: boolean;
+  canWrite: Record<Subject | "site", boolean>;
   canRecordMovements: boolean;
   canCorrectMovements: boolean;
 };
 
 export async function loadRecordsViewer(): Promise<RecordsViewer> {
-  const user = await requireAppPage();
+  const { role } = await requireAppPage();
   return {
-    user,
-    error: null,
-    canWriteEquipment: hasPermission(user.role, "equipment.write"),
-    canWriteSites: hasPermission(user.role, "sites.write"),
-    canWriteEmployees: hasPermission(user.role, "employees.write"),
-    canRecordMovements: hasPermission(user.role, "movements.record"),
-    canCorrectMovements: hasPermission(user.role, "movements.correct"),
+    canWrite: {
+      equipment: hasPermission(role, "equipment.write"),
+      employee: hasPermission(role, "employees.write"),
+      site: hasPermission(role, "sites.write"),
+    },
+    canRecordMovements: hasPermission(role, "movements.record"),
+    canCorrectMovements: hasPermission(role, "movements.correct"),
   };
 }

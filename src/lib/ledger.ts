@@ -1,6 +1,5 @@
 export type LedgerEvent = {
   id: string;
-  quantity: number;
   fromLocationId: string | null;
   toLocationId: string | null;
   employeeId: string | null;
@@ -8,22 +7,28 @@ export type LedgerEvent = {
   recordedAt: Date;
 };
 
-export type LedgerSnapshot = {
-  balances: Map<string, number>;
-  holderEmployeeId: string | null;
+export type LedgerState = {
+  locationId: string | null;
+  employeeId: string | null;
   lastMovedAt: Date | null;
 };
 
 export type LedgerFailure = {
-  locationId: string | null;
-  reason: "negative" | "individual";
   event: LedgerEvent;
+  /** Where the subject really was when the event says it left `fromLocationId`. */
+  actualLocationId: string | null;
+};
+
+const EMPTY_STATE: LedgerState = {
+  locationId: null,
+  employeeId: null,
+  lastMovedAt: null,
 };
 
 /**
  * Fixed order for movements that share an effective time:
  * effective time, then recorded time, then id.
- * SQL balance reads use the same order when they pick the last movement.
+ * SQL reads use the same order when they pick the last movement.
  */
 export function compareLedgerEvents(a: LedgerEvent, b: LedgerEvent): number {
   const byEffective = a.effectiveAt.getTime() - b.effectiveAt.getTime();
@@ -35,100 +40,28 @@ export function compareLedgerEvents(a: LedgerEvent, b: LedgerEvent): number {
   return 0;
 }
 
-export function sortLedgerEvents<T extends LedgerEvent>(events: T[]): T[] {
-  return [...events].sort(compareLedgerEvents);
+/** Each movement must start where the previous one ended, because a subject is in one place at a time. */
+export function replayLedger(events: LedgerEvent[]): {
+  state: LedgerState;
+  failure: LedgerFailure | null;
+} {
+  let state = EMPTY_STATE;
+  for (const event of [...events].sort(compareLedgerEvents)) {
+    if (event.fromLocationId !== state.locationId) {
+      return { state, failure: { event, actualLocationId: state.locationId } };
+    }
+    state = {
+      locationId: event.toLocationId,
+      employeeId: event.toLocationId ? event.employeeId : null,
+      lastMovedAt: event.effectiveAt,
+    };
+  }
+  return { state, failure: null };
 }
 
-function occupiedLocations(balances: Map<string, number>): string[] {
-  return [...balances.entries()]
-    .filter(([, quantity]) => quantity > 0)
-    .map(([locationId]) => locationId);
-}
-
-function totalQuantity(balances: Map<string, number>): number {
-  let total = 0;
-  for (const quantity of balances.values()) {
-    total += quantity;
-  }
-  return total;
-}
-
-export function replayLedger(
-  events: LedgerEvent[],
-  itemKind: "individual" | "quantity",
-  options?: { stopOnFailure?: boolean },
-): { snapshot: LedgerSnapshot; failure: LedgerFailure | null } {
-  const balances = new Map<string, number>();
-  let holderEmployeeId: string | null = null;
-  let lastMovedAt: Date | null = null;
-  const stopOnFailure = options?.stopOnFailure ?? true;
-
-  for (const event of sortLedgerEvents(events)) {
-    if (event.fromLocationId) {
-      const current = balances.get(event.fromLocationId) ?? 0;
-      const next = current - event.quantity;
-      balances.set(event.fromLocationId, next);
-      if (next < 0) {
-        const failure: LedgerFailure = {
-          locationId: event.fromLocationId,
-          reason: "negative",
-          event,
-        };
-        if (stopOnFailure) {
-          return {
-            snapshot: { balances, holderEmployeeId, lastMovedAt },
-            failure,
-          };
-        }
-      }
-    }
-
-    if (event.toLocationId) {
-      const current = balances.get(event.toLocationId) ?? 0;
-      balances.set(event.toLocationId, current + event.quantity);
-    }
-
-    lastMovedAt = event.effectiveAt;
-
-    if (itemKind === "individual") {
-      const total = totalQuantity(balances);
-      const occupied = occupiedLocations(balances);
-      const overfilled = [...balances.values()].some((quantity) => quantity > 1);
-      if (total > 1 || occupied.length > 1 || overfilled || total < 0) {
-        const failure: LedgerFailure = {
-          locationId: occupied[0] ?? event.toLocationId ?? event.fromLocationId,
-          reason: "individual",
-          event,
-        };
-        if (stopOnFailure) {
-          return {
-            snapshot: { balances, holderEmployeeId, lastMovedAt },
-            failure,
-          };
-        }
-      }
-      holderEmployeeId = total === 1 ? event.employeeId : null;
-    }
-  }
-
-  for (const [locationId, quantity] of balances) {
-    if (quantity < 0) {
-      return {
-        snapshot: { balances, holderEmployeeId, lastMovedAt },
-        failure: {
-          locationId,
-          reason: "negative",
-          event: events[events.length - 1]!,
-        },
-      };
-    }
-    if (quantity === 0) {
-      balances.delete(locationId);
-    }
-  }
-
-  return {
-    snapshot: { balances, holderEmployeeId, lastMovedAt },
-    failure: null,
-  };
+/** Who had the item just before a movement, so a correction can give it back to them. */
+export function holderBefore(events: LedgerEvent[], movementId: string): string | null {
+  const ordered = [...events].sort(compareLedgerEvents);
+  const index = ordered.findIndex((event) => event.id === movementId);
+  return index > 0 ? ordered[index - 1]!.employeeId : null;
 }

@@ -1,15 +1,14 @@
 import { hashPassword } from "better-auth/crypto";
 import mysql from "mysql2/promise";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { receive } from "@/lib/movements";
 import {
   clearAppTables,
   ids,
   openPool,
   resetDatabase,
   seedBaseRecords,
-  utc,
 } from "./db-fixture";
+import { item, move, person, place } from "./movement-helpers";
 
 const headerState = {
   current: new Headers(),
@@ -135,18 +134,8 @@ describe("move server actions", () => {
         now,
       ],
     );
-    await receive(ids.manager, {
-      itemId: ids.hammer,
-      quantity: 1,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-02-02T09:00:00.000Z"),
-    });
-    await receive(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 10,
-      toLocationId: ids.warehouse,
-      effectiveAt: utc("2026-02-01T08:00:00.000Z"),
-    });
+    await place(item(ids.hammer), ids.warehouse, "2026-02-02T09:00:00.000Z");
+    await place(person(ids.jonas), ids.warehouse, "2026-02-01T08:00:00.000Z");
     headerState.current = new Headers({ "sec-fetch-site": "same-origin" });
   });
 
@@ -160,8 +149,8 @@ describe("move server actions", () => {
     const result = await recordHandover({
       requestId: crypto.randomUUID(),
       type: "move",
-      itemId: ids.hammer,
-      quantity: 1,
+      subject: "equipment",
+      subjectId: ids.hammer,
       fromLocationId: ids.warehouse,
       toLocationId: ids.vilnius,
       employeeId: ids.jonas,
@@ -181,14 +170,7 @@ describe("move server actions", () => {
 
   it("lets an admin record a return", async () => {
     const { recordHandover } = await import("@/app/move/actions");
-    const { move } = await import("@/lib/movements");
-    await move(ids.manager, {
-      itemId: ids.hammer,
-      quantity: 1,
-      fromLocationId: ids.warehouse,
-      toLocationId: ids.vilnius,
-      effectiveAt: utc("2026-02-12T11:10:00.000Z"),
-    });
+    await move(item(ids.hammer), ids.warehouse, ids.vilnius, "2026-02-12T11:10:00.000Z");
     await signIn("admin@example.local", "sample-admin");
     await pool.query("update `user` set two_factor_enabled = 1 where id = ?", [
       adminId,
@@ -196,8 +178,8 @@ describe("move server actions", () => {
     const result = await recordHandover({
       requestId: crypto.randomUUID(),
       type: "return",
-      itemId: ids.hammer,
-      quantity: 1,
+      subject: "equipment",
+      subjectId: ids.hammer,
       fromLocationId: ids.vilnius,
       toLocationId: ids.warehouse,
       effectiveAtLocal: localNow(),
@@ -211,8 +193,8 @@ describe("move server actions", () => {
     const result = await recordHandover({
       requestId: crypto.randomUUID(),
       type: "move",
-      itemId: ids.hammer,
-      quantity: 1,
+      subject: "equipment",
+      subjectId: ids.hammer,
       fromLocationId: ids.warehouse,
       toLocationId: ids.vilnius,
       effectiveAtLocal: localNow(),
@@ -232,8 +214,8 @@ describe("move server actions", () => {
     const result = await recordHandover({
       requestId: crypto.randomUUID(),
       type: "move",
-      itemId: ids.hammer,
-      quantity: 1,
+      subject: "equipment",
+      subjectId: ids.hammer,
       fromLocationId: ids.warehouse,
       toLocationId: ids.vilnius,
       effectiveAtLocal: localNow(),
@@ -244,37 +226,77 @@ describe("move server actions", () => {
     });
   });
 
+  it.each([
+    { subject: "equipment", type: "move", subjectId: ids.hammer },
+    { subject: "employee", type: "move", subjectId: ids.jonas },
+  ])("moves $subject and logs it", async ({ subject, type, subjectId }) => {
+    const { recordHandover } = await import("@/app/move/actions");
+    await signIn("manager@example.local", "sample-manager");
+    const result = await recordHandover({
+      requestId: crypto.randomUUID(),
+      subject,
+      subjectId,
+      type,
+      fromLocationId: ids.warehouse,
+      toLocationId: ids.kaunas,
+      effectiveAtLocal: localNow(),
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const [rows] = await pool.query<mysql.RowDataPacket[]>(
+      "select action from activity_log where entity_id = ?",
+      [result.movementId],
+    );
+    expect(rows).toEqual([{ action: "movement.record" }]);
+  });
+
+  it("sets something without a site to its first site", async () => {
+    const { recordHandover } = await import("@/app/move/actions");
+    await signIn("manager@example.local", "sample-manager");
+    const result = await recordHandover({
+      requestId: crypto.randomUUID(),
+      subject: "employee",
+      subjectId: ids.aiste,
+      type: "receive",
+      fromLocationId: "",
+      toLocationId: ids.vilnius,
+      effectiveAtLocal: localNow(),
+    });
+    expect(result.ok).toBe(true);
+  });
+
   it("returns validation and MovementError messages as they are", async () => {
     const { recordHandover } = await import("@/app/move/actions");
     await signIn("manager@example.local", "sample-manager");
-    const invalid = await recordHandover({
-      requestId: crypto.randomUUID(),
-      type: "move",
-      itemId: ids.helmet,
-      quantity: 0,
-      fromLocationId: ids.warehouse,
-      toLocationId: ids.vilnius,
-      effectiveAtLocal: localNow(),
-    });
-    expect(invalid).toEqual({
+    const attempt = (change: Record<string, string>) =>
+      recordHandover({
+        requestId: crypto.randomUUID(),
+        subject: "equipment",
+        subjectId: ids.hammer,
+        type: "move",
+        fromLocationId: ids.warehouse,
+        toLocationId: ids.vilnius,
+        effectiveAtLocal: localNow(),
+        ...change,
+      });
+    for (const [change, message] of [
+      [{ toLocationId: "" }, "Choose a site."],
+      [{ toLocationId: ids.warehouse }, "Choose a different site. It is already there."],
+      [{ subject: "person" }, "Choose what kind of move this is."],
+      [{ type: "correction" }, "Choose what kind of move this is."],
+      [
+        { subject: "employee", subjectId: ids.jonas, type: "return" },
+        "Choose what kind of move this is.",
+      ],
+      [{ effectiveAtLocal: "tomorrow" }, "Choose a valid date and time."],
+      [{ requestId: "1" }, "This move is missing a request id."],
+    ] as const) {
+      expect(await attempt(change)).toEqual({ ok: false, message });
+    }
+    expect(await attempt({ fromLocationId: ids.kaunas })).toMatchObject({
       ok: false,
-      message: "Quantity must be a whole number greater than zero.",
+      message: expect.stringMatching(/was not at Kaunas fit-out/),
     });
-
-    const overdrawn = await recordHandover({
-      requestId: crypto.randomUUID(),
-      type: "move",
-      itemId: ids.helmet,
-      quantity: 50,
-      fromLocationId: ids.warehouse,
-      toLocationId: ids.vilnius,
-      effectiveAtLocal: localNow(),
-    });
-    expect(overdrawn.ok).toBe(false);
-    if (overdrawn.ok) return;
-    expect(overdrawn.message).toBe(
-      "This movement would make stock go below zero at Main warehouse.",
-    );
   });
 
   it("blocks a cross-site submission", async () => {
@@ -284,8 +306,8 @@ describe("move server actions", () => {
     const result = await recordHandover({
       requestId: crypto.randomUUID(),
       type: "move",
-      itemId: ids.hammer,
-      quantity: 1,
+      subject: "equipment",
+      subjectId: ids.hammer,
       fromLocationId: ids.warehouse,
       toLocationId: ids.vilnius,
       effectiveAtLocal: localNow(),
@@ -303,8 +325,8 @@ describe("move server actions", () => {
     const payload = {
       requestId,
       type: "move" as const,
-      itemId: ids.helmet,
-      quantity: 3,
+      subject: "equipment",
+      subjectId: ids.hammer,
       fromLocationId: ids.warehouse,
       toLocationId: ids.kaunas,
       effectiveAtLocal: localNow(),
@@ -319,7 +341,7 @@ describe("move server actions", () => {
     expect(replay.ok).toBe(true);
     const [rows] = await pool.query<mysql.RowDataPacket[]>(
       "select id from movements where type = 'move' and item_id = ?",
-      [ids.helmet],
+      [ids.hammer],
     );
     expect(rows).toHaveLength(1);
   });

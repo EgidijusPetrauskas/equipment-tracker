@@ -1,55 +1,52 @@
 import "server-only";
 
-import { and, eq } from "drizzle-orm";
-import { db, type Database } from "@/db";
-import { lockItemForUpdate } from "@/db/lock";
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
 import {
-  employees,
-  items,
-  locations,
-  movements,
-  user,
-} from "@/db/schema";
-import { replayLedger, type LedgerEvent } from "@/lib/ledger";
+  lockSubjectForUpdate,
+  shareEmployee,
+  shareLocation,
+  type LockedRow,
+  type Transaction,
+} from "@/db/lock";
+import { employees, items, locations, movements, user } from "@/db/schema";
+import { formatDateTime } from "@/lib/format";
+import { holderBefore, replayLedger, type LedgerEvent } from "@/lib/ledger";
+import {
+  RECORDED_TYPES,
+  type MovementType,
+  type RecordedType,
+  type Subject,
+} from "@/lib/subjects";
+import { text } from "@/lib/text";
 
 /**
- * Server-only movement writes. Callers check permissions, then pass the acting user's id.
- * Movements are never edited or deleted.
+ * Server-only movement writes for equipment and employees.
+ * Callers check permissions, then pass the acting user's id. Movements are never edited or deleted.
+ *
+ * Place and holder:
+ * - A subject is in one place at a time, so each movement starts where the previous one ended.
+ * - Equipment at a site can have one employee. The warehouse, and being written off, clear the employee.
+ * - An employee's site and their equipment's site are separate. Moving one never moves the other.
  *
  * Correction rules:
  * - A correction reverses the original from the original's effective time. Both rows stay visible.
- * - A movement can be corrected only once. Correcting twice is refused.
- * - A correction can itself be corrected. That restores the earlier effect, if later balances still stay at or above zero.
- * - If later movements depend on the original, the correction is refused when any location would go below zero from the original date onward.
- *
- * Same effective time is applied in this order: effective time, recorded time, then id.
+ * - It gives the item back to whoever had it before the original.
+ * - A movement can be corrected only once. A correction can itself be corrected.
+ * - A correction is refused while later movements depend on the original.
  */
 
-export const MOVEMENT_TYPES = [
-  "receive",
-  "move",
-  "return",
-  "use",
-  "correction",
-] as const;
-
-export type MovementType = (typeof MOVEMENT_TYPES)[number];
-
-export const MOVEMENT_ERROR_CODES = [
-  "invalid_input",
-  "not_found",
-  "archived",
-  "future_date",
-  "insufficient_stock",
-  "same_location",
-  "individual_quantity",
-  "individual_location",
-  "already_corrected",
-  "invalid_return",
-  "conflict",
-] as const;
-
-export type MovementErrorCode = (typeof MOVEMENT_ERROR_CODES)[number];
+export type MovementErrorCode =
+  | "invalid_input"
+  | "not_found"
+  | "archived"
+  | "future_date"
+  | "wrong_place"
+  | "same_location"
+  | "warehouse_holder"
+  | "already_corrected"
+  | "invalid_return"
+  | "conflict";
 
 export class MovementError extends Error {
   readonly code: MovementErrorCode;
@@ -64,8 +61,8 @@ export class MovementError extends Error {
 export type MovementRecord = {
   id: string;
   type: MovementType;
-  itemId: string;
-  quantity: number;
+  itemId: string | null;
+  movedEmployeeId: string | null;
   fromLocationId: string | null;
   toLocationId: string | null;
   employeeId: string | null;
@@ -76,39 +73,15 @@ export type MovementRecord = {
   note: string | null;
 };
 
-export type ReceiveInput = {
-  itemId: string;
-  quantity: number;
-  toLocationId: string;
-  employeeId?: string | null;
-  effectiveAt?: Date;
-  note?: string | null;
-};
-
-export type MoveInput = {
-  itemId: string;
-  quantity: number;
-  fromLocationId: string;
-  toLocationId: string;
-  employeeId?: string | null;
-  effectiveAt?: Date;
-  note?: string | null;
-};
-
-export type ReturnInput = {
-  itemId: string;
-  quantity: number;
-  fromLocationId: string;
-  toLocationId: string;
-  employeeId?: string | null;
-  effectiveAt?: Date;
-  note?: string | null;
-};
-
-export type UseInput = {
-  itemId: string;
-  quantity: number;
-  fromLocationId: string;
+export type MovementInput = {
+  subject: Subject;
+  subjectId: string;
+  type: RecordedType;
+  /** Not used by `receive`, which starts a subject that is nowhere yet. */
+  fromLocationId?: string | null;
+  /** Not used by `use`, which ends at no location. */
+  toLocationId?: string | null;
+  /** Who gets the item. Only for equipment going to a site. */
   employeeId?: string | null;
   effectiveAt?: Date;
   note?: string | null;
@@ -119,26 +92,16 @@ export type CorrectInput = {
   note?: string | null;
 };
 
-type MovementTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
-
 export type MovementWriteOptions = {
-  afterSave?: (
-    tx: MovementTransaction,
-    record: MovementRecord,
-  ) => Promise<void>;
+  afterSave?: (tx: Transaction, record: MovementRecord) => Promise<void>;
 };
 
-type ItemRow = typeof items.$inferSelect;
-type LocationRow = typeof locations.$inferSelect;
 const NOTE_MAX = 2000;
+const errors = text.movementErrors;
 
-function newId() {
-  return crypto.randomUUID();
-}
-
-function requireId(value: string | null | undefined, label: string): string {
+function requireId(value: string | null | undefined, message: string): string {
   if (typeof value !== "string" || value.trim() === "") {
-    throw new MovementError("invalid_input", `${label} is required.`);
+    throw new MovementError("invalid_input", message);
   }
   return value.trim();
 }
@@ -146,419 +109,281 @@ function requireId(value: string | null | undefined, label: string): string {
 function normalizeNote(note: string | null | undefined): string | null {
   if (note == null) return null;
   if (typeof note !== "string") {
-    throw new MovementError("invalid_input", "The note must be text.");
+    throw new MovementError("invalid_input", errors.noteNotText);
   }
   const trimmed = note.trim();
   if (trimmed === "") return null;
   if (trimmed.length > NOTE_MAX) {
-    throw new MovementError(
-      "invalid_input",
-      `The note must be ${NOTE_MAX} characters or fewer.`,
-    );
+    throw new MovementError("invalid_input", errors.noteTooLong(NOTE_MAX));
   }
   return trimmed;
-}
-
-function normalizeQuantity(quantity: number, item: ItemRow): number {
-  if (typeof quantity !== "number" || !Number.isInteger(quantity) || quantity <= 0) {
-    throw new MovementError(
-      "invalid_input",
-      "Quantity must be a whole number greater than zero.",
-    );
-  }
-  if (item.kind === "individual" && quantity !== 1) {
-    throw new MovementError(
-      "individual_quantity",
-      "An individual item always moves as quantity 1.",
-    );
-  }
-  return quantity;
 }
 
 function normalizeEffectiveAt(value: Date | undefined, now: Date): Date {
   const effectiveAt = value ?? now;
   if (!(effectiveAt instanceof Date) || Number.isNaN(effectiveAt.getTime())) {
-    throw new MovementError("invalid_input", "Choose a valid movement date.");
+    throw new MovementError("invalid_input", errors.badDate);
   }
   if (effectiveAt.getTime() > now.getTime()) {
-    throw new MovementError(
-      "future_date",
-      "The movement date cannot be in the future.",
-    );
+    throw new MovementError("future_date", errors.futureDate);
   }
   return effectiveAt;
 }
 
-function normalizeEmployeeId(employeeId: string | null | undefined): string | null {
-  if (employeeId == null || employeeId === "") return null;
-  return requireId(employeeId, "Employee");
-}
-
-async function requireActor(actorUserId: string) {
-  const id = requireId(actorUserId, "The acting user");
+async function requireActor(actorUserId: string): Promise<string> {
+  const id = requireId(actorUserId, errors.actorMissing);
   const [actor] = await db
     .select({ id: user.id })
     .from(user)
     .where(eq(user.id, id))
     .limit(1);
-  if (!actor) {
-    throw new MovementError("not_found", "The acting user was not found.");
-  }
+  if (!actor) throw new MovementError("not_found", errors.actorMissing);
   return id;
 }
 
-function requireActiveItem(item: ItemRow | undefined): ItemRow {
-  if (!item) {
-    throw new MovementError("not_found", "That item was not found.");
+function requireActive(row: LockedRow | null | undefined, missing: string): LockedRow {
+  if (!row) throw new MovementError("not_found", missing);
+  if (row.archived) {
+    throw new MovementError("archived", errors.archived(row.name));
   }
-  if (item.archived) {
-    throw new MovementError(
-      "archived",
-      "This item is archived and cannot be used for a new movement.",
-    );
-  }
-  return item;
+  return row;
 }
 
-function requireActiveLocation(
-  location: LocationRow | undefined,
-  label: string,
-): LocationRow {
-  if (!location) {
-    throw new MovementError("not_found", `${label} was not found.`);
-  }
-  if (location.archived) {
-    throw new MovementError(
-      "archived",
-      `${location.name} is archived and cannot be used for a new movement.`,
-    );
-  }
-  return location;
-}
-
-async function loadLocation(locationId: string): Promise<LocationRow | undefined> {
-  const [row] = await db
-    .select()
-    .from(locations)
-    .where(eq(locations.id, locationId))
+async function loadSubject(
+  tx: Transaction,
+  subject: Subject,
+  subjectId: string,
+): Promise<LockedRow | undefined> {
+  const table = subject === "equipment" ? items : employees;
+  const [row] = await tx
+    .select({ name: table.name, archived: table.archived })
+    .from(table)
+    .where(eq(table.id, subjectId))
     .limit(1);
   return row;
 }
 
-async function requireActiveEmployee(employeeId: string | null) {
-  if (!employeeId) return;
-  const [employee] = await db
-    .select()
-    .from(employees)
-    .where(eq(employees.id, employeeId))
-    .limit(1);
-  if (!employee) {
-    throw new MovementError("not_found", "That employee was not found.");
-  }
-  if (employee.archived) {
-    throw new MovementError(
-      "archived",
-      `${employee.name} is archived and cannot be assigned to a new movement.`,
-    );
-  }
+async function loadEvents(
+  tx: Transaction,
+  subject: Subject,
+  subjectId: string,
+): Promise<LedgerEvent[]> {
+  const column = subject === "equipment" ? movements.itemId : movements.movedEmployeeId;
+  return tx
+    .select({
+      id: movements.id,
+      fromLocationId: movements.fromLocationId,
+      toLocationId: movements.toLocationId,
+      employeeId: movements.employeeId,
+      effectiveAt: movements.effectiveAt,
+      recordedAt: movements.recordedAt,
+    })
+    .from(movements)
+    .where(eq(column, subjectId));
 }
 
-function locationName(
-  locationMap: Map<string, LocationRow>,
-  locationId: string | null,
-): string {
-  if (!locationId) return "that location";
-  return locationMap.get(locationId)?.name ?? "that location";
-}
-
-function assertLedgerHolds(
-  item: ItemRow,
+async function assertLedgerHolds(
+  tx: Transaction,
+  subjectName: string,
   events: LedgerEvent[],
-  locationMap: Map<string, LocationRow>,
+  record: MovementRecord,
 ) {
-  const { failure } = replayLedger(events, item.kind);
+  const { failure } = replayLedger(events);
   if (!failure) return;
-  if (failure.reason === "individual") {
+
+  if (failure.event.id !== record.id) {
     throw new MovementError(
-      "individual_location",
-      "An individual item can only be in one place, with quantity 1.",
+      "wrong_place",
+      errors.laterMovement(subjectName, formatDateTime(failure.event.effectiveAt)),
     );
   }
-  const name = locationName(locationMap, failure.locationId);
+  const locationName = async (id: string | null) => {
+    if (!id) return null;
+    const [row] = await tx
+      .select({ name: locations.name })
+      .from(locations)
+      .where(eq(locations.id, id))
+      .limit(1);
+    return row?.name ?? null;
+  };
+  const actual = await locationName(failure.actualLocationId);
+  const claimed = await locationName(record.fromLocationId);
+  const when = formatDateTime(record.effectiveAt);
   throw new MovementError(
-    "insufficient_stock",
-    `This movement would make stock go below zero at ${name}.`,
+    "wrong_place",
+    claimed
+      ? errors.notThere(subjectName, claimed, when, actual)
+      : errors.alreadyPlaced(subjectName, actual, when),
   );
 }
 
-async function saveMovement(options: {
-  actorUserId: string;
-  itemId: string;
+function rethrowSaveError(error: unknown): never {
+  const messages: string[] = [];
+  for (let current = error; current instanceof Error; current = current.cause) {
+    messages.push(current.message);
+  }
+  const message = messages.join("\n");
+  if (message.includes("movements_one_correction_uidx")) {
+    throw new MovementError("already_corrected", errors.alreadyCorrected);
+  }
+  if (
+    message.includes("Lock wait timeout") ||
+    message.includes("Deadlock found") ||
+    message.includes("Record has changed since last read")
+  ) {
+    throw new MovementError("conflict", errors.conflict);
+  }
+  throw error;
+}
+
+type SaveInput = Omit<
+  MovementRecord,
+  "id" | "type" | "itemId" | "movedEmployeeId" | "recordedAt" | "recordedBy"
+> & {
   type: MovementType;
-  quantity: number;
-  fromLocationId: string | null;
-  toLocationId: string | null;
-  employeeId: string | null;
-  effectiveAt: Date;
-  note: string | null;
-  correctsMovementId: string | null;
+  subject: Subject;
+  subjectId: string;
+  actorUserId: string;
   recordedAt: Date;
-  afterSave?: MovementWriteOptions["afterSave"];
-}): Promise<MovementRecord> {
-  return db.transaction(async (tx) => {
-    await lockItemForUpdate(tx, options.itemId);
+};
 
-    const [item] = await tx
-      .select()
-      .from(items)
-      .where(eq(items.id, options.itemId))
-      .limit(1);
-    const activeItem = requireActiveItem(item);
+async function saveMovement(
+  tx: Transaction,
+  input: SaveInput,
+  options?: MovementWriteOptions,
+): Promise<MovementRecord> {
+  try {
+    await lockSubjectForUpdate(tx, input.subject, input.subjectId);
+    const subject = requireActive(
+      await loadSubject(tx, input.subject, input.subjectId),
+      errors.subjectMissing[input.subject],
+    );
+    const events = await loadEvents(tx, input.subject, input.subjectId);
 
-    if (options.correctsMovementId) {
-      const [original] = await tx
-        .select()
-        .from(movements)
-        .where(eq(movements.id, options.correctsMovementId))
-        .limit(1);
-      if (!original) {
-        throw new MovementError("not_found", "That movement was not found.");
-      }
+    let employeeId = input.employeeId;
+    if (input.correctsMovementId) {
       const [existing] = await tx
         .select({ id: movements.id })
         .from(movements)
-        .where(eq(movements.correctsMovementId, options.correctsMovementId))
+        .where(eq(movements.correctsMovementId, input.correctsMovementId))
         .limit(1);
       if (existing) {
-        throw new MovementError(
-          "already_corrected",
-          "This movement has already been corrected.",
-        );
+        throw new MovementError("already_corrected", errors.alreadyCorrected);
       }
+      employeeId = holderBefore(events, input.correctsMovementId);
     }
 
-    const existingRows = await tx
-      .select()
-      .from(movements)
-      .where(eq(movements.itemId, activeItem.id));
-
-    const locationRows = await tx.select().from(locations);
-    const locationMap = new Map(locationRows.map((row) => [row.id, row]));
+    if (employeeId) {
+      requireActive(await shareEmployee(tx, employeeId), errors.subjectMissing.employee);
+    }
+    if (input.toLocationId) {
+      const destination = requireActive(
+        await shareLocation(tx, input.toLocationId),
+        errors.locationMissing,
+      );
+      if (destination.kind === "warehouse" && employeeId) {
+        if (!input.correctsMovementId) {
+          throw new MovementError("warehouse_holder", errors.warehouseHolder);
+        }
+        employeeId = null;
+      }
+    } else {
+      employeeId = null;
+    }
 
     const record: MovementRecord = {
-      id: newId(),
-      type: options.type,
-      itemId: activeItem.id,
-      quantity: options.quantity,
-      fromLocationId: options.fromLocationId,
-      toLocationId: options.toLocationId,
-      employeeId: options.employeeId,
-      effectiveAt: options.effectiveAt,
-      recordedAt: options.recordedAt,
-      recordedBy: options.actorUserId,
-      correctsMovementId: options.correctsMovementId,
-      note: options.note,
+      id: crypto.randomUUID(),
+      type: input.type,
+      itemId: input.subject === "equipment" ? input.subjectId : null,
+      movedEmployeeId: input.subject === "employee" ? input.subjectId : null,
+      fromLocationId: input.fromLocationId,
+      toLocationId: input.toLocationId,
+      employeeId,
+      effectiveAt: input.effectiveAt,
+      recordedAt: input.recordedAt,
+      recordedBy: input.actorUserId,
+      correctsMovementId: input.correctsMovementId,
+      note: input.note,
     };
-
-    assertLedgerHolds(
-      activeItem,
-      [
-        ...existingRows.map((row) => ({
-          id: row.id,
-          quantity: row.quantity,
-          fromLocationId: row.fromLocationId,
-          toLocationId: row.toLocationId,
-          employeeId: row.employeeId,
-          effectiveAt: row.effectiveAt,
-          recordedAt: row.recordedAt,
-        })),
-        record,
-      ],
-      locationMap,
-    );
-
-    try {
-      await tx.insert(movements).values(record);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "";
-      if (message.includes("movements_one_correction_uidx")) {
-        throw new MovementError(
-          "already_corrected",
-          "This movement has already been corrected.",
-        );
-      }
-      if (
-        message.includes("Lock wait timeout") ||
-        message.includes("Deadlock found")
-      ) {
-        throw new MovementError(
-          "conflict",
-          "Someone else is saving a movement for this item. Try again.",
-        );
-      }
-      throw error;
-    }
-
-    if (options.afterSave) {
-      await options.afterSave(tx, record);
-    }
-
+    await assertLedgerHolds(tx, subject.name, [...events, record], record);
+    await tx.insert(movements).values(record);
+    if (options?.afterSave) await options.afterSave(tx, record);
     return record;
-  });
-}
-
-async function loadItemOrThrow(itemId: string): Promise<ItemRow> {
-  const [item] = await db
-    .select()
-    .from(items)
-    .where(eq(items.id, itemId))
-    .limit(1);
-  return requireActiveItem(item);
-}
-
-export async function receive(
-  actorUserId: string,
-  input: ReceiveInput,
-  options?: MovementWriteOptions,
-): Promise<MovementRecord> {
-  const actor = await requireActor(actorUserId);
-  const item = await loadItemOrThrow(requireId(input.itemId, "Item"));
-  const quantity = normalizeQuantity(input.quantity, item);
-  const toLocationId = requireId(input.toLocationId, "Destination");
-  requireActiveLocation(await loadLocation(toLocationId), "Destination");
-  const employeeId = normalizeEmployeeId(input.employeeId);
-  await requireActiveEmployee(employeeId);
-  const now = new Date();
-  return saveMovement({
-    actorUserId: actor,
-    itemId: item.id,
-    type: "receive",
-    quantity,
-    fromLocationId: null,
-    toLocationId,
-    employeeId,
-    effectiveAt: normalizeEffectiveAt(input.effectiveAt, now),
-    note: normalizeNote(input.note),
-    correctsMovementId: null,
-    recordedAt: now,
-    afterSave: options?.afterSave,
-  });
-}
-
-export async function move(
-  actorUserId: string,
-  input: MoveInput,
-  options?: MovementWriteOptions,
-): Promise<MovementRecord> {
-  const actor = await requireActor(actorUserId);
-  const item = await loadItemOrThrow(requireId(input.itemId, "Item"));
-  const quantity = normalizeQuantity(input.quantity, item);
-  const fromLocationId = requireId(input.fromLocationId, "Source location");
-  const toLocationId = requireId(input.toLocationId, "Destination");
-  if (fromLocationId === toLocationId) {
-    throw new MovementError(
-      "same_location",
-      "Choose a different destination. The stock is already at that location.",
-    );
+  } catch (error) {
+    rethrowSaveError(error);
   }
-  requireActiveLocation(await loadLocation(fromLocationId), "Source location");
-  requireActiveLocation(await loadLocation(toLocationId), "Destination");
-  const employeeId = normalizeEmployeeId(input.employeeId);
-  await requireActiveEmployee(employeeId);
+}
+
+async function readMovement(
+  actorUserId: string,
+  input: MovementInput,
+): Promise<SaveInput> {
+  if (!RECORDED_TYPES[input.subject].includes(input.type)) {
+    throw new MovementError("invalid_input", errors.badType);
+  }
+  const subjectId = requireId(input.subjectId, errors.subjectRequired[input.subject]);
+  const employeeId = input.employeeId?.trim() || null;
+  if (employeeId && input.subject === "employee") {
+    throw new MovementError("invalid_input", errors.employeeHasNoHolder);
+  }
+
+  const fromLocationId =
+    input.type === "receive"
+      ? null
+      : requireId(input.fromLocationId, errors.sourceRequired);
+  const toLocationId =
+    input.type === "use"
+      ? null
+      : requireId(input.toLocationId, errors.destinationRequired);
+  if (fromLocationId && fromLocationId === toLocationId) {
+    throw new MovementError("same_location", errors.sameLocation);
+  }
+  if (input.type === "return") {
+    const rows = await db
+      .select({ id: locations.id, kind: locations.kind })
+      .from(locations);
+    const kinds = new Map(rows.map((row) => [row.id, row.kind]));
+    if (
+      kinds.get(fromLocationId!) !== "site" ||
+      kinds.get(toLocationId!) !== "warehouse"
+    ) {
+      throw new MovementError("invalid_return", errors.invalidReturn);
+    }
+  }
+
   const now = new Date();
-  return saveMovement({
-    actorUserId: actor,
-    itemId: item.id,
-    type: "move",
-    quantity,
+  return {
+    actorUserId,
+    subject: input.subject,
+    subjectId,
+    type: input.type,
     fromLocationId,
     toLocationId,
-    employeeId,
+    employeeId: input.type === "return" || input.type === "use" ? null : employeeId,
     effectiveAt: normalizeEffectiveAt(input.effectiveAt, now),
     note: normalizeNote(input.note),
     correctsMovementId: null,
     recordedAt: now,
-    afterSave: options?.afterSave,
-  });
+  };
 }
 
-/** Named returnItem because `return` is a reserved word. */
-export async function returnItem(
+export async function recordMovement(
   actorUserId: string,
-  input: ReturnInput,
+  input: MovementInput,
   options?: MovementWriteOptions,
 ): Promise<MovementRecord> {
-  const actor = await requireActor(actorUserId);
-  const item = await loadItemOrThrow(requireId(input.itemId, "Item"));
-  const quantity = normalizeQuantity(input.quantity, item);
-  const fromLocationId = requireId(input.fromLocationId, "Source location");
-  const toLocationId = requireId(input.toLocationId, "Warehouse");
-  if (fromLocationId === toLocationId) {
-    throw new MovementError(
-      "same_location",
-      "Choose a different destination. The stock is already at that location.",
-    );
-  }
-  const fromLocation = requireActiveLocation(
-    await loadLocation(fromLocationId),
-    "Source location",
-  );
-  const toLocation = requireActiveLocation(
-    await loadLocation(toLocationId),
-    "Warehouse",
-  );
-  if (fromLocation.kind !== "site" || toLocation.kind !== "warehouse") {
-    throw new MovementError(
-      "invalid_return",
-      "A return must go from a site back to the warehouse.",
-    );
-  }
-  const employeeId = normalizeEmployeeId(input.employeeId);
-  await requireActiveEmployee(employeeId);
-  const now = new Date();
-  return saveMovement({
-    actorUserId: actor,
-    itemId: item.id,
-    type: "return",
-    quantity,
-    fromLocationId,
-    toLocationId,
-    employeeId,
-    effectiveAt: normalizeEffectiveAt(input.effectiveAt, now),
-    note: normalizeNote(input.note),
-    correctsMovementId: null,
-    recordedAt: now,
-    afterSave: options?.afterSave,
-  });
+  const ready = await readMovement(await requireActor(actorUserId), input);
+  return db.transaction((tx) => saveMovement(tx, ready, options));
 }
 
-export async function use(
+/** Same rules, inside a transaction that also creates or archives the subject. */
+export async function recordMovementIn(
+  tx: Transaction,
   actorUserId: string,
-  input: UseInput,
+  input: MovementInput,
   options?: MovementWriteOptions,
 ): Promise<MovementRecord> {
-  const actor = await requireActor(actorUserId);
-  const item = await loadItemOrThrow(requireId(input.itemId, "Item"));
-  const quantity = normalizeQuantity(input.quantity, item);
-  const fromLocationId = requireId(input.fromLocationId, "Source location");
-  requireActiveLocation(await loadLocation(fromLocationId), "Source location");
-  const employeeId = normalizeEmployeeId(input.employeeId);
-  await requireActiveEmployee(employeeId);
-  const now = new Date();
-  return saveMovement({
-    actorUserId: actor,
-    itemId: item.id,
-    type: "use",
-    quantity,
-    fromLocationId,
-    toLocationId: null,
-    employeeId,
-    effectiveAt: normalizeEffectiveAt(input.effectiveAt, now),
-    note: normalizeNote(input.note),
-    correctsMovementId: null,
-    recordedAt: now,
-    afterSave: options?.afterSave,
-  });
+  return saveMovement(tx, await readMovement(actorUserId, input), options);
 }
 
 export async function correct(
@@ -567,47 +392,32 @@ export async function correct(
   options?: MovementWriteOptions,
 ): Promise<MovementRecord> {
   const actor = await requireActor(actorUserId);
-  const movementId = requireId(input.movementId, "Movement");
+  const movementId = requireId(input.movementId, errors.movementMissing);
   const [original] = await db
     .select()
     .from(movements)
     .where(eq(movements.id, movementId))
     .limit(1);
-  if (!original) {
-    throw new MovementError("not_found", "That movement was not found.");
-  }
+  if (!original) throw new MovementError("not_found", errors.movementMissing);
 
-  const item = await loadItemOrThrow(original.itemId);
-  const [existing] = await db
-    .select({ id: movements.id })
-    .from(movements)
-    .where(
-      and(
-        eq(movements.correctsMovementId, original.id),
-        eq(movements.itemId, original.itemId),
-      ),
-    )
-    .limit(1);
-  if (existing) {
-    throw new MovementError(
-      "already_corrected",
-      "This movement has already been corrected.",
-    );
-  }
-
-  const now = new Date();
-  return saveMovement({
-    actorUserId: actor,
-    itemId: item.id,
-    type: "correction",
-    quantity: original.quantity,
-    fromLocationId: original.toLocationId,
-    toLocationId: original.fromLocationId,
-    employeeId: original.employeeId,
-    effectiveAt: original.effectiveAt,
-    note: normalizeNote(input.note),
-    correctsMovementId: original.id,
-    recordedAt: now,
-    afterSave: options?.afterSave,
-  });
+  const note = normalizeNote(input.note);
+  return db.transaction((tx) =>
+    saveMovement(
+      tx,
+      {
+        actorUserId: actor,
+        subject: original.itemId ? "equipment" : "employee",
+        subjectId: (original.itemId ?? original.movedEmployeeId)!,
+        type: "correction",
+        fromLocationId: original.toLocationId,
+        toLocationId: original.fromLocationId,
+        employeeId: null,
+        effectiveAt: original.effectiveAt,
+        note,
+        correctsMovementId: original.id,
+        recordedAt: new Date(),
+      },
+      options,
+    ),
+  );
 }

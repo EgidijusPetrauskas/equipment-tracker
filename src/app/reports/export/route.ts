@@ -1,4 +1,4 @@
-import { iterateReportMovements, loadReportLocations } from "@/app/reports/data";
+import { iterateReportMovements, loadReportPlacements } from "@/app/reports/data";
 import {
   createReportWorkbookFile,
   openReportWorkbookFile,
@@ -13,6 +13,7 @@ import {
 import { isAuthError } from "@/lib/auth-errors";
 import { hasPermission } from "@/lib/permissions";
 import { requireUserFromHeaders } from "@/lib/session";
+import { text } from "@/lib/text";
 import { headers } from "next/headers";
 import { Readable } from "node:stream";
 
@@ -25,17 +26,21 @@ export async function GET(request: Request) {
     const user = await requireUserFromHeaders(requestHeaders);
     if (!hasPermission(user.role, "reports.export")) {
       return Response.json(
-        { error: "You do not have access to this action." },
+        { error: text.common.noAccess },
         { status: 403, headers: { "Cache-Control": "private, no-store" } },
       );
     }
 
     const url = new URL(request.url);
     const query = parseReportQuery(reportQueryFromSearchParams(url.searchParams));
-    const locations = await loadReportLocations(query);
+    const [equipment, employees] = await Promise.all([
+      loadReportPlacements("equipment", query),
+      loadReportPlacements("employee", query),
+    ]);
     filePath = await createReportWorkbookFile({
       query,
-      locations,
+      equipment,
+      employees,
       movements: iterateReportMovements(query),
     });
 
@@ -78,7 +83,7 @@ export async function GET(request: Request) {
     }
     console.error(error);
     return Response.json(
-      { error: "The Excel file could not be created." },
+      { error: text.reports.excelFailed },
       { status: 500, headers: { "Cache-Control": "private, no-store" } },
     );
   }

@@ -1,12 +1,14 @@
 import { RecordsEmpty } from "@/components/records/page-states";
+import { text } from "@/lib/text";
 
 export default function NotFound() {
+  const words = text.subjects.employee;
   return (
     <RecordsEmpty
-      title="Employee not found"
-      description="That person is not in the employee list."
+      title={words.notFoundTitle}
+      description={words.notFoundText}
       actionHref="/employees"
-      actionLabel="Back to employees"
+      actionLabel={words.backToList}
     />
   );
 }

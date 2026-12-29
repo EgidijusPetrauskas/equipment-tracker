@@ -1,7 +1,9 @@
 import mysql from "mysql2/promise";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { hasPermission, type Permission } from "@/lib/permissions";
+import { getPlacement } from "@/lib/placements";
 import type { AppRole } from "@/lib/roles";
+import { SUBJECTS, type Subject } from "@/lib/subjects";
 import { AuthError } from "@/lib/auth-errors";
 import {
   clearAppTables,
@@ -10,6 +12,7 @@ import {
   resetDatabase,
   seedBaseRecords,
 } from "./db-fixture";
+import { item, move, person, place, record } from "./movement-helpers";
 
 const accountantId = "22222222-2222-4222-8222-222222222222";
 const adminId = "33333333-3333-4333-8333-333333333333";
@@ -100,216 +103,292 @@ describe("record server actions", () => {
     await pool.end();
   });
 
-  it("lets a manager add equipment and receive it, and writes the activity log", async () => {
+  const newRecord = {
+    equipment: { inventoryNumber: "EQ-3001", name: "Core drill", purchaseValue: "4,50" },
+    employee: { name: "Mantas Petraitis", phone: "+37060000003" },
+  };
+  const tables = { equipment: "items", employee: "employees" };
+  const subjectColumn = { equipment: "item_id", employee: "moved_employee_id" };
+
+  async function movementsOf(subject: Subject, id: string) {
+    const [rows] = await pool.query<mysql.RowDataPacket[]>(
+      "select type, to_location_id as place, employee_id as holder from movements where ?? = ? order by effective_at, recorded_at, id",
+      [subjectColumn[subject], id],
+    );
+    return rows;
+  }
+
+  async function countRows(table: string) {
+    const [rows] = await pool.query<mysql.RowDataPacket[]>(
+      "select count(*) as total from ??",
+      [table],
+    );
+    return Number(rows[0]?.total);
+  }
+
+  describe.each(SUBJECTS)("%s", (subject) => {
+    it("is added together with its site and logged", async () => {
+      asRole("manager", ids.manager);
+      const { createSubjectAction } = await import("@/lib/subject-actions");
+      const result = await createSubjectAction(
+        subject,
+        form({
+          ...newRecord[subject],
+          toLocationId: ids.vilnius,
+          effectiveAt: "2026-02-01T10:00",
+        }),
+      );
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(await movementsOf(subject, result.id!)).toEqual([
+        { type: "receive", place: ids.vilnius, holder: null },
+      ]);
+      expect(await getPlacement(subject, result.id!)).toMatchObject({
+        name: newRecord[subject].name,
+        locationId: ids.vilnius,
+        lastMovedAt: new Date("2026-02-01T08:00:00.000Z"),
+      });
+      const [logs] = await pool.query<mysql.RowDataPacket[]>(
+        "select action from activity_log where entity_id = ?",
+        [result.id],
+      );
+      expect(logs.map((row) => row.action)).toEqual([`${subject}.create`]);
+    });
+
+    it("is not added without a site, or with one that is archived or unknown", async () => {
+      asRole("manager", ids.manager);
+      await pool.query("update locations set archived = 1 where id = ?", [ids.kaunas]);
+      const { createSubjectAction } = await import("@/lib/subject-actions");
+      const before = await countRows(tables[subject]);
+      for (const [toLocationId, error] of [
+        ["", "Choose a site."],
+        [ids.kaunas, "Kaunas fit-out is archived. Restore it first."],
+        ["missing", "That site was not found."],
+      ]) {
+        expect(
+          await createSubjectAction(subject, form({ ...newRecord[subject], toLocationId })),
+        ).toEqual({ ok: false, error });
+      }
+      expect(await countRows(tables[subject])).toBe(before);
+    });
+
+    it("can be edited, and not while it is archived", async () => {
+      asRole("manager", ids.manager);
+      const { updateSubjectAction } = await import("@/lib/subject-actions");
+      const id = subject === "equipment" ? ids.hammer : ids.jonas;
+      const values = form({ ...newRecord[subject], name: "New name" });
+      expect(await updateSubjectAction(subject, id, values)).toMatchObject({ ok: true });
+      expect((await getPlacement(subject, id))?.name).toBe("New name");
+      await pool.query("update ?? set archived = 1 where id = ?", [tables[subject], id]);
+      expect(await updateSubjectAction(subject, id, values)).toMatchObject({ ok: false });
+    });
+
+    it("is refused for an accountant and for a request from another site", async () => {
+      const actions = await import("@/lib/subject-actions");
+      const id = subject === "equipment" ? ids.hammer : ids.jonas;
+      const values = form({ ...newRecord[subject], toLocationId: ids.vilnius });
+      const attempts = [
+        () => actions.createSubjectAction(subject, values),
+        () => actions.updateSubjectAction(subject, id, values),
+        () => actions.archiveSubjectAction(subject, id),
+        () => actions.restoreSubjectAction(subject, id),
+        () => actions.correctMovementAction("missing", ""),
+      ];
+
+      asRole("accountant", accountantId);
+      for (const attempt of attempts) {
+        expect(await attempt()).toEqual({
+          ok: false,
+          error: "You do not have access to this action.",
+        });
+      }
+      asRole("manager", ids.manager);
+      authState.fetchSite = "cross-site";
+      for (const attempt of attempts) {
+        expect(await attempt()).toEqual({
+          ok: false,
+          error: "This request was blocked because it came from another site.",
+        });
+      }
+    });
+  });
+
+  it("adds equipment with the employee who has it", async () => {
     asRole("manager", ids.manager);
-    const { createEquipmentAction } = await import("@/app/equipment/actions");
-    const result = await createEquipmentAction(
-      form({
-        kind: "quantity",
-        inventoryNumber: "EQ-3001",
-        name: "Work gloves",
-        unit: "pcs",
-        purchaseValue: "4.50",
-        receiveNow: "on",
-        toLocationId: ids.warehouse,
-        quantity: "12",
-        effectiveAt: "2026-02-01T10:00",
-      }),
+    const { createSubjectAction } = await import("@/lib/subject-actions");
+    const values = { ...newRecord.equipment, employeeId: ids.jonas };
+    expect(
+      await createSubjectAction("equipment", form({ ...values, toLocationId: ids.warehouse })),
+    ).toMatchObject({ ok: false, error: expect.stringMatching(/warehouse has no employee/) });
+
+    const result = await createSubjectAction(
+      "equipment",
+      form({ ...values, toLocationId: ids.vilnius }),
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-
-    const [items] = await pool.query<mysql.RowDataPacket[]>(
-      "select inventory_number, purchase_value from items where id = ?",
-      [result.id],
-    );
-    expect(items[0]?.inventory_number).toBe("EQ-3001");
-    const [moves] = await pool.query<mysql.RowDataPacket[]>(
-      "select type, quantity from movements where item_id = ?",
-      [result.id],
-    );
-    expect(moves).toHaveLength(1);
-    expect(moves[0]?.type).toBe("receive");
-    expect(Number(moves[0]?.quantity)).toBe(12);
-
-    const [logs] = await pool.query<mysql.RowDataPacket[]>(
-      "select action from activity_log where entity_id = ? order by created_at",
-      [result.id],
-    );
-    expect(logs.map((row) => row.action)).toEqual([
-      "equipment.create",
-      "equipment.receive",
-    ]);
-  });
-
-  it("lets an admin add a site and an employee", async () => {
-    asRole("admin", adminId);
-    const { createSiteAction } = await import("@/app/sites/actions");
-    const { createEmployeeAction } = await import("@/app/employees/actions");
-    const site = await createSiteAction(
-      form({ name: "Klaipeda harbour", address: "Naujoji uosto g. 1" }),
-    );
-    const employee = await createEmployeeAction(
-      form({ name: "Mantas Petraitis", phone: "+37060000003" }),
-    );
-    expect(site.ok).toBe(true);
-    expect(employee.ok).toBe(true);
-  });
-
-  it("refuses every write from an accountant", async () => {
-    asRole("accountant", accountantId);
-    const { createEquipmentAction, archiveEquipmentAction, correctMovementAction } =
-      await import("@/app/equipment/actions");
-    const { createSiteAction } = await import("@/app/sites/actions");
-    const { createEmployeeAction } = await import("@/app/employees/actions");
-
-    const created = await createEquipmentAction(
-      form({
-        kind: "individual",
-        inventoryNumber: "EQ-9001",
-        name: "Forbidden drill",
-      }),
-    );
-    expect(created).toEqual({
-      ok: false,
-      error: "You do not have access to this action.",
-    });
-    expect(await createSiteAction(form({ name: "Nope" }))).toMatchObject({
-      ok: false,
-    });
-    expect(await createEmployeeAction(form({ name: "Nope" }))).toMatchObject({
-      ok: false,
-    });
-    expect(await archiveEquipmentAction(ids.hammer)).toMatchObject({ ok: false });
-    expect(
-      await correctMovementAction(form({ movementId: "missing" })),
-    ).toMatchObject({ ok: false });
-  });
-
-  it("refuses a cross-site write even for a manager", async () => {
-    asRole("manager", ids.manager);
-    authState.fetchSite = "cross-site";
-    const { createEmployeeAction } = await import("@/app/employees/actions");
-    const result = await createEmployeeAction(form({ name: "Cross Site" }));
-    expect(result).toEqual({
-      ok: false,
-      error: "This request was blocked because it came from another site.",
+    expect(await getPlacement("equipment", result.id!)).toMatchObject({
+      holderId: ids.jonas,
+      purchaseValue: "4.50",
     });
   });
 
   it("refuses invalid equipment input", async () => {
     asRole("manager", ids.manager);
-    const { createEquipmentAction } = await import("@/app/equipment/actions");
-    const missingName = await createEquipmentAction(
-      form({
-        kind: "individual",
-        inventoryNumber: "EQ-3002",
-        name: "  ",
-        receiveNow: "on",
-        toLocationId: ids.warehouse,
-      }),
-    );
-    expect(missingName).toEqual({ ok: false, error: "Name is required." });
-
-    const badValue = await createEquipmentAction(
-      form({
-        kind: "quantity",
-        inventoryNumber: "EQ-3003",
-        name: "Tape",
-        unit: "pcs",
-        purchaseValue: "-3",
-        receiveNow: "on",
-        toLocationId: ids.warehouse,
-        quantity: "2",
-      }),
-    );
-    expect(badValue.ok).toBe(false);
-    if (!badValue.ok) {
-      expect(badValue.error).toMatch(/euro amount|cannot be negative/i);
-    }
+    const { createSubjectAction } = await import("@/lib/subject-actions");
+    const add = (values: Record<string, string>) =>
+      createSubjectAction(
+        "equipment",
+        form({ ...newRecord.equipment, toLocationId: ids.warehouse, ...values }),
+      );
+    expect(await add({ name: "  " })).toEqual({ ok: false, error: "Name is required." });
+    expect(await add({ purchaseValue: "-3" })).toMatchObject({ ok: false });
+    expect(await add({ inventoryNumber: "EQ-1001" })).toEqual({
+      ok: false,
+      error: "That inventory number is already used by another item.",
+    });
+    expect(await add({ effectiveAt: "2026-02-31T10:00" })).toEqual({
+      ok: false,
+      error: "Choose a valid date and time.",
+    });
   });
 
-  it("blocks archive while stock remains, then archives after stock is gone", async () => {
+  it("archives equipment only after it is written off", async () => {
     asRole("manager", ids.manager);
-    const { receive } = await import("@/lib/movements");
-    const { use } = await import("@/lib/movements");
-    await receive(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 4,
-      toLocationId: ids.warehouse,
-    });
-
-    const { archiveEquipmentAction, archiveSiteAction, archiveEmployeeAction } =
-      await import("@/app/equipment/actions").then(async (equipment) => ({
-        archiveEquipmentAction: equipment.archiveEquipmentAction,
-        archiveSiteAction: (await import("@/app/sites/actions")).archiveSiteAction,
-        archiveEmployeeAction: (await import("@/app/employees/actions"))
-          .archiveEmployeeAction,
-      }));
-
-    const blockedItem = await archiveEquipmentAction(ids.helmet);
-    expect(blockedItem).toEqual({
+    const { archiveSubjectAction, restoreSubjectAction } = await import("@/lib/subject-actions");
+    await place(item(ids.hammer), ids.warehouse);
+    expect(await archiveSubjectAction("equipment", ids.hammer)).toEqual({
       ok: false,
       error:
-        "This item still has stock. Move, return, or use the remaining quantity before archiving.",
+        "Bosch rotary hammer is still set to Main warehouse. Write it off before archiving it.",
+    });
+    await record("use", item(ids.hammer), ids.warehouse, null);
+    expect(await archiveSubjectAction("equipment", ids.hammer)).toMatchObject({ ok: true });
+    expect(await restoreSubjectAction("equipment", ids.hammer)).toMatchObject({ ok: true });
+    expect(await getPlacement("equipment", ids.hammer)).toMatchObject({
+      archived: false,
+      status: "ended",
+    });
+  });
+
+  it("does not archive an employee who has equipment, and names the items", async () => {
+    asRole("manager", ids.manager);
+    const { archiveSubjectAction, restoreSubjectAction } = await import("@/lib/subject-actions");
+    const jonas = { employeeId: ids.jonas };
+    await place(person(ids.jonas), ids.kaunas);
+    await place(item(ids.hammer), ids.vilnius, undefined, jonas);
+    await place(item(ids.grinder), ids.kaunas, undefined, jonas);
+
+    expect(await archiveSubjectAction("employee", ids.jonas)).toEqual({
+      ok: false,
+      error:
+        "Jonas Petrauskas still has equipment: EQ-1001 Bosch rotary hammer, EQ-1003 Makita angle grinder. Return it or give it to someone else before archiving.",
+    });
+    expect(await getPlacement("employee", ids.jonas)).toMatchObject({
+      archived: false,
+      status: "placed",
     });
 
-    const blockedSite = await archiveSiteAction(ids.warehouse);
-    expect(blockedSite.ok).toBe(false);
-    if (!blockedSite.ok) {
-      expect(blockedSite.error).toMatch(/warehouse cannot be archived/i);
+    await record("return", item(ids.hammer), ids.vilnius, ids.warehouse);
+    await move(item(ids.grinder), ids.kaunas, ids.vilnius);
+    expect(await archiveSubjectAction("employee", ids.jonas)).toMatchObject({ ok: true });
+    expect(await getPlacement("employee", ids.jonas)).toMatchObject({
+      archived: true,
+      status: "ended",
+      locationId: null,
+    });
+    expect((await movementsOf("employee", ids.jonas)).map((row) => row.type)).toEqual([
+      "receive",
+      "use",
+    ]);
+
+    expect(await restoreSubjectAction("employee", ids.jonas)).toMatchObject({ ok: true });
+    await place(person(ids.jonas), ids.vilnius);
+    expect(await getPlacement("employee", ids.jonas)).toMatchObject({ status: "placed" });
+  });
+
+  it("names five items and counts the rest", async () => {
+    asRole("manager", ids.manager);
+    const { createEquipment } = await import("@/lib/records");
+    const { archiveSubjectAction } = await import("@/lib/subject-actions");
+    for (let index = 1; index <= 7; index += 1) {
+      await createEquipment(ids.manager, {
+        inventoryNumber: `N-${index}`,
+        name: "Drill",
+        placement: { toLocationId: ids.vilnius, employeeId: ids.aiste },
+      });
     }
-
-    await receive(ids.manager, {
-      itemId: ids.hammer,
-      quantity: 1,
-      toLocationId: ids.vilnius,
-      employeeId: ids.jonas,
+    const result = await archiveSubjectAction("employee", ids.aiste);
+    expect(result).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/N-1 Drill, .*N-5 Drill and 2 more\. /),
     });
-    const blockedEmployee = await archiveEmployeeAction(ids.jonas);
-    expect(blockedEmployee).toEqual({
+  });
+
+  it("adds and edits a site with only a name", async () => {
+    asRole("admin", adminId);
+    const sites = await import("@/app/sites/actions");
+    const added = await sites.createSiteAction(form({ name: "Klaipeda harbour" }));
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+    expect(
+      await sites.updateSiteAction(
+        added.id!,
+        form({ name: "Klaipeda port", address: "Naujoji uosto g. 1" }),
+      ),
+    ).toMatchObject({ ok: true });
+    const { getSite } = await import("@/lib/records");
+    expect(await getSite(added.id!)).toMatchObject({
+      name: "Klaipeda port",
+      address: "Naujoji uosto g. 1",
+    });
+    expect(await sites.createSiteAction(form({ name: "Klaipeda port" }))).toEqual({
+      ok: false,
+      error: "That site name is already used.",
+    });
+  });
+
+  it("archives a site only when nothing and nobody is there", async () => {
+    asRole("manager", ids.manager);
+    const { archiveSiteAction, restoreSiteAction } = await import("@/app/sites/actions");
+    expect(await archiveSiteAction(ids.warehouse)).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/warehouse cannot be archived/i),
+    });
+    await place(item(ids.hammer), ids.vilnius);
+    await place(person(ids.jonas), ids.vilnius);
+    expect(await archiveSiteAction(ids.vilnius)).toEqual({
       ok: false,
       error:
-        "This employee still holds equipment. Return or move those items before archiving.",
+        "Vilnius office renovation still has 1 item and 1 employee. Move them before archiving.",
     });
+    await move(item(ids.hammer), ids.vilnius, ids.warehouse);
+    expect(await archiveSiteAction(ids.vilnius)).toMatchObject({ ok: false });
+    await move(person(ids.jonas), ids.vilnius, ids.kaunas);
+    expect(await archiveSiteAction(ids.vilnius)).toMatchObject({ ok: true });
+    expect(await restoreSiteAction(ids.vilnius)).toMatchObject({ ok: true });
+  });
 
-    await use(ids.manager, {
-      itemId: ids.helmet,
-      quantity: 4,
-      fromLocationId: ids.warehouse,
-    });
-    const archived = await archiveEquipmentAction(ids.helmet);
-    expect(archived.ok).toBe(true);
-
-    const [rows] = await pool.query<mysql.RowDataPacket[]>(
-      "select archived from items where id = ?",
-      [ids.helmet],
-    );
-    expect(Boolean(rows[0]?.archived)).toBe(true);
-
-    const { deleteEquipmentAction } = await import("@/app/equipment/actions");
-    const deleted = await deleteEquipmentAction(ids.helmet);
-    expect(deleted).toEqual({
-      ok: false,
-      error:
-        "This equipment has movement history, so it can only be archived, not deleted.",
-    });
+  it("does not let equipment arrive at a site while it is being archived", async () => {
+    asRole("manager", ids.manager);
+    const { archiveSite } = await import("@/lib/records");
+    await place(item(ids.hammer), ids.warehouse);
+    await Promise.allSettled([
+      archiveSite(ids.manager, ids.vilnius),
+      move(item(ids.hammer), ids.warehouse, ids.vilnius),
+    ]);
+    const { getSite } = await import("@/lib/records");
+    const archived = (await getSite(ids.vilnius))!.archived;
+    const there = (await getPlacement("equipment", ids.hammer))?.locationId === ids.vilnius;
+    expect(archived).toBe(!there);
   });
 
   it("shows a movement error as-is when a correction is refused", async () => {
     asRole("manager", ids.manager);
-    const { receive, correct } = await import("@/lib/movements");
-    const received = await receive(ids.manager, {
-      itemId: ids.hammer,
-      quantity: 1,
-      toLocationId: ids.warehouse,
-    });
-    await correct(ids.manager, { movementId: received.id });
-    const { correctMovementAction } = await import("@/app/equipment/actions");
-    const result = await correctMovementAction(
-      form({ movementId: received.id, itemId: ids.hammer }),
-    );
-    expect(result).toEqual({
+    const { correctMovementAction } = await import("@/lib/subject-actions");
+    const received = await place(person(ids.jonas), ids.vilnius);
+    expect(await correctMovementAction(received.id, "Wrong site")).toMatchObject({ ok: true });
+    expect(await correctMovementAction(received.id, "")).toEqual({
       ok: false,
       error: "This movement has already been corrected.",
     });

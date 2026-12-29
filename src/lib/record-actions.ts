@@ -18,11 +18,6 @@ export function readOptionalString(formData: FormData, key: string): string | nu
   return value ? value : null;
 }
 
-export function readCheckbox(formData: FormData, key: string): boolean {
-  const value = formData.get(key);
-  return value === "on" || value === "true" || value === "1";
-}
-
 export async function runRecordAction(
   permission: Permission,
   work: (actorUserId: string) => Promise<string | void>,
@@ -35,9 +30,9 @@ export async function runRecordAction(
     for (const path of paths) {
       revalidatePath(path);
     }
-    revalidatePath("/equipment");
-    revalidatePath("/sites");
-    revalidatePath("/employees");
+    for (const path of ["/", "/move", "/equipment", "/employees", "/sites"]) {
+      revalidatePath(path);
+    }
     return id ? { ok: true, id } : { ok: true };
   } catch (error) {
     if (isAuthError(error)) {

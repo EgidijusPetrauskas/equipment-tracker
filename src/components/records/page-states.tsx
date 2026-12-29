@@ -9,12 +9,13 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { text } from "@/lib/text";
 import { cn } from "@/lib/utils";
 
-export function RecordsLoading({ label }: { label: string }) {
+export function RecordsLoading() {
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-4" aria-busy="true">
-      <p className="text-sm text-muted-foreground">Loading {label}…</p>
+      <p className="text-sm text-muted-foreground">{text.common.loading}</p>
       <Skeleton className="h-10 w-48" />
       <Skeleton className="h-11 w-full" />
       <Skeleton className="h-40 w-full" />
@@ -23,18 +24,21 @@ export function RecordsLoading({ label }: { label: string }) {
   );
 }
 
-export function RecordsSignIn({
-  message,
-  title = "Sign in to continue",
-}: {
-  message: string;
-  title?: string;
-}) {
+export function PageHeading({ title, intro }: { title: string; intro: string }) {
+  return (
+    <div>
+      <h1 className="font-heading text-2xl font-semibold tracking-tight">{title}</h1>
+      <p className="mt-1 text-sm text-muted-foreground">{intro}</p>
+    </div>
+  );
+}
+
+export function NoAccess({ title }: { title: string }) {
   return (
     <div className="mx-auto w-full max-w-5xl">
       <Alert>
         <AlertTitle>{title}</AlertTitle>
-        <AlertDescription>{message}</AlertDescription>
+        <AlertDescription>{text.common.noAccess}</AlertDescription>
       </Alert>
     </div>
   );
@@ -59,10 +63,7 @@ export function RecordsEmpty({
       </EmptyHeader>
       {actionHref && actionLabel ? (
         <EmptyContent>
-          <Link
-            href={actionHref}
-            className={cn(buttonVariants(), "h-11 px-4")}
-          >
+          <Link href={actionHref} className={cn(buttonVariants(), "h-11 px-4")}>
             {actionLabel}
           </Link>
         </EmptyContent>
@@ -71,23 +72,15 @@ export function RecordsEmpty({
   );
 }
 
-export function RecordsError({
-  title,
-  retry,
-}: {
-  title: string;
-  retry: () => void;
-}) {
+export function RecordsError({ title, retry }: { title: string; retry: () => void }) {
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-4">
       <Alert variant="destructive">
         <AlertTitle>{title}</AlertTitle>
-        <AlertDescription>
-          The page could not be loaded. Try again, or go back to the list.
-        </AlertDescription>
+        <AlertDescription>{text.common.pageFailed}</AlertDescription>
       </Alert>
       <Button type="button" className="h-11 w-fit px-4" onClick={retry}>
-        Try again
+        {text.common.tryAgain}
       </Button>
     </div>
   );

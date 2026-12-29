@@ -1,20 +1,19 @@
 import "dotenv/config";
 import { hashPassword, symmetricEncrypt } from "better-auth/crypto";
-import { getBetterAuthSecret } from "../lib/env";
 import mysql from "mysql2/promise";
-import { getDatabaseUrl } from "../lib/env";
+import { getBetterAuthSecret, getDatabaseUrl } from "../lib/env";
+import { replayLedger } from "../lib/ledger";
 
-type MovementInput = {
+type SampleMovement = {
   id: string;
   type: "receive" | "move" | "return" | "use" | "correction";
-  itemId: string;
-  quantity: number;
+  itemId: string | null;
+  movedEmployeeId: string | null;
   fromLocationId: string | null;
   toLocationId: string | null;
   employeeId: string | null;
   effectiveAt: Date;
   recordedAt: Date;
-  recordedBy: string;
   correctsMovementId: string | null;
   note: string | null;
 };
@@ -23,24 +22,18 @@ function utc(iso: string) {
   return new Date(iso);
 }
 
-function applyMovement(
-  balances: Map<string, number>,
-  movement: MovementInput,
-) {
-  const key = (locationId: string) => `${movement.itemId}:${locationId}`;
-  if (movement.fromLocationId) {
-    const current = balances.get(key(movement.fromLocationId)) ?? 0;
-    const next = current - movement.quantity;
-    if (next < 0) {
-      throw new Error(
-        `Seed would make a negative balance for item ${movement.itemId} at ${movement.fromLocationId}`,
-      );
+function minutesAfter(date: Date, minutes: number) {
+  return new Date(date.getTime() + minutes * 60_000);
+}
+
+/** The sample must follow the same rule as the app: each movement starts where the last one ended. */
+function assertSampleHolds(movements: SampleMovement[]) {
+  const subjectOf = (row: SampleMovement) => row.itemId ?? row.movedEmployeeId;
+  for (const subjectId of new Set(movements.map(subjectOf))) {
+    const events = movements.filter((row) => subjectOf(row) === subjectId);
+    if (replayLedger(events).failure) {
+      throw new Error(`The sample movements of ${subjectId} do not fit together.`);
     }
-    balances.set(key(movement.fromLocationId), next);
-  }
-  if (movement.toLocationId) {
-    const current = balances.get(key(movement.toLocationId)) ?? 0;
-    balances.set(key(movement.toLocationId), current + movement.quantity);
   }
 }
 
@@ -69,10 +62,12 @@ async function main() {
     const kaunasId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
     const jonasId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
     const aisteId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    const mantasId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
     const hammerId = "10000000-0000-4000-8000-000000000001";
     const laserId = "10000000-0000-4000-8000-000000000002";
-    const helmetId = "10000000-0000-4000-8000-000000000003";
-    const cableId = "10000000-0000-4000-8000-000000000004";
+    const grinderId = "10000000-0000-4000-8000-000000000003";
+    const vacuumId = "10000000-0000-4000-8000-000000000004";
+    const ladderId = "10000000-0000-4000-8000-000000000005";
 
     const managerHash = await hashPassword("sample-manager");
     const accountantHash = await hashPassword("sample-accountant");
@@ -184,224 +179,117 @@ async function main() {
         `insert into employees (id, name, phone, archived, created_at, updated_at)
          values
           (?, 'Jonas Petrauskas', '+37060000001', 0, ?, ?),
-          (?, 'Aiste Kazlauskaite', '+37060000002', 0, ?, ?)`,
-        [jonasId, now, now, aisteId, now, now],
+          (?, 'Aiste Kazlauskaite', '+37060000002', 0, ?, ?),
+          (?, 'Mantas Zukauskas', '+37060000003', 0, ?, ?)`,
+        [jonasId, now, now, aisteId, now, now, mantasId, now, now],
       );
 
       await connection.query(
         `insert into items
-          (id, kind, inventory_number, name, serial_number, unit, purchase_value, archived, created_at, updated_at)
+          (id, inventory_number, name, serial_number, purchase_value, archived, created_at, updated_at)
          values
-          (?, 'individual', 'EQ-1001', 'Bosch rotary hammer', 'GBH-220-19', 'pcs', 289.00, 0, ?, ?),
-          (?, 'individual', 'EQ-1002', 'Hilti laser level', 'PM-40MG', 'pcs', 415.50, 0, ?, ?),
-          (?, 'quantity', 'EQ-2001', 'Safety helmet', null, 'pcs', 18.00, 0, ?, ?),
-          (?, 'quantity', 'EQ-2002', 'Power cable', null, 'm', 1.40, 0, ?, ?)`,
+          (?, 'EQ-1001', 'Bosch rotary hammer', 'GBH-220-19', 289.00, 0, ?, ?),
+          (?, 'EQ-1002', 'Hilti laser level', 'PM-40MG', 415.50, 0, ?, ?),
+          (?, 'EQ-1003', 'Makita angle grinder', 'GA5030-77', 96.00, 0, ?, ?),
+          (?, 'EQ-1004', 'Karcher wet vacuum', 'WD6-3312', 179.00, 0, ?, ?),
+          (?, 'EQ-1005', 'Aluminium ladder 3 m', null, 120.00, 0, ?, ?)`,
         [
           hammerId, now, now,
           laserId, now, now,
-          helmetId, now, now,
-          cableId, now, now,
+          grinderId, now, now,
+          vacuumId, now, now,
+          ladderId, now, now,
         ],
       );
 
-      const movements: MovementInput[] = [
-        {
-          id: "m0000001-0000-4000-8000-000000000001",
-          type: "receive",
-          itemId: helmetId,
-          quantity: 40,
-          fromLocationId: null,
-          toLocationId: warehouseId,
+      const movements: SampleMovement[] = [];
+      const add = (
+        type: SampleMovement["type"],
+        subject: { item: string } | { employee: string },
+        from: string | null,
+        to: string | null,
+        effectiveAt: string,
+        extra: Partial<SampleMovement> = {},
+      ) => {
+        const happened = utc(effectiveAt);
+        const id = `m0000001-0000-4000-8000-${String(movements.length + 1).padStart(12, "0")}`;
+        movements.push({
+          id,
+          type,
+          itemId: "item" in subject ? subject.item : null,
+          movedEmployeeId: "employee" in subject ? subject.employee : null,
+          fromLocationId: from,
+          toLocationId: to,
           employeeId: null,
-          effectiveAt: utc("2026-02-01T08:00:00.000Z"),
-          recordedAt: utc("2026-02-01T08:05:00.000Z"),
-          recordedBy: managerId,
-          correctsMovementId: null,
-          note: "Opening stock of helmets",
-        },
-        {
-          id: "m0000001-0000-4000-8000-000000000002",
-          type: "receive",
-          itemId: cableId,
-          quantity: 200,
-          fromLocationId: null,
-          toLocationId: warehouseId,
-          employeeId: null,
-          effectiveAt: utc("2026-02-01T08:10:00.000Z"),
-          recordedAt: utc("2026-02-01T08:12:00.000Z"),
-          recordedBy: managerId,
-          correctsMovementId: null,
-          note: "Opening stock of cable",
-        },
-        {
-          id: "m0000001-0000-4000-8000-000000000003",
-          type: "receive",
-          itemId: hammerId,
-          quantity: 1,
-          fromLocationId: null,
-          toLocationId: warehouseId,
-          employeeId: null,
-          effectiveAt: utc("2026-02-02T09:00:00.000Z"),
-          recordedAt: utc("2026-02-02T09:01:00.000Z"),
-          recordedBy: managerId,
+          effectiveAt: happened,
+          recordedAt: minutesAfter(happened, 2),
           correctsMovementId: null,
           note: null,
-        },
-        {
-          id: "m0000001-0000-4000-8000-000000000004",
-          type: "receive",
-          itemId: laserId,
-          quantity: 1,
-          fromLocationId: null,
-          toLocationId: warehouseId,
-          employeeId: null,
-          effectiveAt: utc("2026-02-02T09:10:00.000Z"),
-          recordedAt: utc("2026-02-02T09:11:00.000Z"),
-          recordedBy: managerId,
-          correctsMovementId: null,
-          note: null,
-        },
-        {
-          id: "m0000001-0000-4000-8000-000000000005",
-          type: "move",
-          itemId: cableId,
-          quantity: 10,
-          fromLocationId: warehouseId,
-          toLocationId: vilniusId,
-          employeeId: jonasId,
-          effectiveAt: utc("2026-02-10T10:00:00.000Z"),
-          recordedAt: utc("2026-03-01T15:00:00.000Z"),
-          recordedBy: managerId,
-          correctsMovementId: null,
-          note: "Backdated move entered after later cable movements",
-        },
-        {
-          id: "m0000001-0000-4000-8000-000000000006",
-          type: "move",
-          itemId: helmetId,
-          quantity: 15,
-          fromLocationId: warehouseId,
-          toLocationId: vilniusId,
-          employeeId: jonasId,
-          effectiveAt: utc("2026-02-12T11:00:00.000Z"),
-          recordedAt: utc("2026-02-12T11:02:00.000Z"),
-          recordedBy: managerId,
-          correctsMovementId: null,
-          note: "Split quantity: 15 of 40 helmets sent to Vilnius",
-        },
-        {
-          id: "m0000001-0000-4000-8000-000000000007",
-          type: "move",
-          itemId: hammerId,
-          quantity: 1,
-          fromLocationId: warehouseId,
-          toLocationId: vilniusId,
-          employeeId: jonasId,
-          effectiveAt: utc("2026-02-12T11:10:00.000Z"),
-          recordedAt: utc("2026-02-12T11:11:00.000Z"),
-          recordedBy: managerId,
-          correctsMovementId: null,
-          note: null,
-        },
-        {
-          id: "m0000001-0000-4000-8000-000000000008",
-          type: "move",
-          itemId: cableId,
-          quantity: 50,
-          fromLocationId: warehouseId,
-          toLocationId: kaunasId,
-          employeeId: aisteId,
-          effectiveAt: utc("2026-02-20T09:30:00.000Z"),
-          recordedAt: utc("2026-02-20T09:31:00.000Z"),
-          recordedBy: managerId,
-          correctsMovementId: null,
-          note: null,
-        },
-        {
-          id: "m0000001-0000-4000-8000-000000000009",
-          type: "return",
-          itemId: helmetId,
-          quantity: 5,
-          fromLocationId: vilniusId,
-          toLocationId: warehouseId,
-          employeeId: jonasId,
-          effectiveAt: utc("2026-02-25T16:00:00.000Z"),
-          recordedAt: utc("2026-02-25T16:04:00.000Z"),
-          recordedBy: managerId,
-          correctsMovementId: null,
-          note: "Unused helmets returned",
-        },
-        {
-          id: "m0000001-0000-4000-8000-000000000010",
-          type: "use",
-          itemId: cableId,
-          quantity: 10,
-          fromLocationId: kaunasId,
-          toLocationId: null,
-          employeeId: aisteId,
-          effectiveAt: utc("2026-03-02T13:00:00.000Z"),
-          recordedAt: utc("2026-03-02T13:06:00.000Z"),
-          recordedBy: managerId,
-          correctsMovementId: null,
-          note: "Installed on site",
-        },
-        {
-          id: "m0000001-0000-4000-8000-000000000011",
-          type: "move",
-          itemId: helmetId,
-          quantity: 8,
-          fromLocationId: warehouseId,
-          toLocationId: kaunasId,
-          employeeId: aisteId,
-          effectiveAt: utc("2026-03-10T08:00:00.000Z"),
-          recordedAt: utc("2026-03-10T08:02:00.000Z"),
-          recordedBy: managerId,
-          correctsMovementId: null,
-          note: "Moved in error",
-        },
-        {
-          id: "m0000001-0000-4000-8000-000000000012",
-          type: "correction",
-          itemId: helmetId,
-          quantity: 8,
-          fromLocationId: kaunasId,
-          toLocationId: warehouseId,
-          employeeId: aisteId,
-          effectiveAt: utc("2026-03-10T08:00:00.000Z"),
-          recordedAt: utc("2026-03-12T10:00:00.000Z"),
-          recordedBy: managerId,
-          correctsMovementId: "m0000001-0000-4000-8000-000000000011",
-          note: "Correction reverses the mistaken Kaunas helmet move from its original date",
-        },
-      ];
+          ...extra,
+        });
+        return id;
+      };
 
-      const balances = new Map<string, number>();
-      const chronological = [...movements].sort((a, b) => {
-        const byEffective = a.effectiveAt.getTime() - b.effectiveAt.getTime();
-        if (byEffective !== 0) return byEffective;
-        return a.recordedAt.getTime() - b.recordedAt.getTime();
-      });
-      for (const movement of chronological) {
-        applyMovement(balances, movement);
+      add("receive", { employee: jonasId }, null, vilniusId, "2026-02-01T06:00:00.000Z");
+      add("receive", { employee: aisteId }, null, kaunasId, "2026-02-01T06:10:00.000Z");
+      add("receive", { employee: mantasId }, null, warehouseId, "2026-02-01T06:20:00.000Z");
+
+      for (const [index, item] of [hammerId, laserId, grinderId, ladderId].entries()) {
+        add("receive", { item }, null, warehouseId, `2026-02-02T09:0${index}:00.000Z`);
       }
+      add("receive", { item: vacuumId }, null, kaunasId, "2026-02-03T08:00:00.000Z");
 
+      add("move", { item: grinderId }, warehouseId, vilniusId, "2026-02-10T10:00:00.000Z", {
+        employeeId: jonasId,
+        recordedAt: utc("2026-02-20T15:00:00.000Z"),
+        note: "Entered ten days late",
+      });
+      add("move", { item: hammerId }, warehouseId, vilniusId, "2026-02-12T11:10:00.000Z", {
+        employeeId: jonasId,
+      });
+      add("move", { item: laserId }, warehouseId, kaunasId, "2026-02-20T09:30:00.000Z", {
+        employeeId: aisteId,
+      });
+      add("move", { item: ladderId }, warehouseId, kaunasId, "2026-02-20T09:35:00.000Z");
+      add("return", { item: grinderId }, vilniusId, warehouseId, "2026-02-25T16:00:00.000Z");
+      add("use", { item: vacuumId }, kaunasId, null, "2026-03-02T13:00:00.000Z", {
+        note: "Motor burned out",
+      });
+      add("move", { employee: aisteId }, kaunasId, vilniusId, "2026-03-05T06:00:00.000Z", {
+        note: "The laser level stayed in Kaunas",
+      });
+      const mistaken = add(
+        "move",
+        { employee: mantasId },
+        warehouseId,
+        kaunasId,
+        "2026-03-10T08:00:00.000Z",
+        { note: "Wrong person" },
+      );
+      add("correction", { employee: mantasId }, kaunasId, warehouseId, "2026-03-10T08:00:00.000Z", {
+        recordedAt: utc("2026-03-12T10:00:00.000Z"),
+        correctsMovementId: mistaken,
+        note: "Mantas stayed at the warehouse",
+      });
+
+      assertSampleHolds(movements);
       for (const movement of movements) {
         await connection.query(
           `insert into movements
-            (id, type, item_id, quantity, from_location_id, to_location_id, employee_id,
+            (id, type, item_id, moved_employee_id, from_location_id, to_location_id, employee_id,
              effective_at, recorded_at, recorded_by, corrects_movement_id, note)
            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             movement.id,
             movement.type,
             movement.itemId,
-            movement.quantity,
+            movement.movedEmployeeId,
             movement.fromLocationId,
             movement.toLocationId,
             movement.employeeId,
             movement.effectiveAt,
             movement.recordedAt,
-            movement.recordedBy,
+            managerId,
             movement.correctsMovementId,
             movement.note,
           ],
