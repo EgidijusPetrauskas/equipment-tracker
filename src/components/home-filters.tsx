@@ -1,0 +1,64 @@
+"use client";
+
+import { NativeSelect } from "@/components/native-select";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import type { PlaceOption } from "@/lib/records";
+import { text } from "@/lib/text";
+
+const words = text.home;
+
+export function HomeFilters({
+  search,
+  site,
+  places,
+}: {
+  search: string;
+  site: string | null;
+  places: PlaceOption[];
+}) {
+  return (
+    <form method="get" action="/" className="flex min-w-0 flex-col gap-3">
+      <div className="flex min-w-0 flex-col gap-2">
+        <label htmlFor="home-site" className="text-sm font-medium">
+          {words.siteLabel}
+        </label>
+        <NativeSelect
+          id="home-site"
+          name="site"
+          key={site ?? "all"}
+          defaultValue={site ?? ""}
+          className="h-12 text-base"
+          onChange={(event) => event.currentTarget.form?.requestSubmit()}
+        >
+          <option value="">{words.allSites}</option>
+          {places.map((place) => (
+            <option key={place.id} value={place.id}>
+              {place.name}
+            </option>
+          ))}
+        </NativeSelect>
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-2">
+        <label htmlFor="home-search" className="text-sm font-medium">
+          {words.searchLabel}
+        </label>
+        <div className="flex min-w-0 gap-2">
+          <Input
+            id="home-search"
+            name="q"
+            type="search"
+            defaultValue={search}
+            placeholder={words.searchPlaceholder}
+            className="h-12 min-w-0 flex-1 text-base"
+            autoComplete="off"
+          />
+          <Button type="submit" variant="outline" className="h-12 px-5 text-base">
+            {text.common.search}
+          </Button>
+        </div>
+      </div>
+    </form>
+  );
+}

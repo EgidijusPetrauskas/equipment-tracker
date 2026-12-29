@@ -21,5 +21,13 @@ async function HomePageContent({
 }: {
   searchParams: Promise<SearchParams>;
 }) {
-  return <HomeScreen query={firstValue((await searchParams).q)} />;
+  const params = await searchParams;
+  return (
+    <HomeScreen
+      query={firstValue(params.q)}
+      site={firstValue(params.site)}
+      equipmentPage={firstValue(params.equipmentPage)}
+      employeePage={firstValue(params.employeePage)}
+    />
+  );
 }
