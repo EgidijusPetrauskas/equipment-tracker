@@ -1,11 +1,15 @@
 export const DEFAULT_APP_TIMEZONE = "Europe/Vilnius";
 
-export function getDatabaseUrl(): string {
-  const url = process.env.DATABASE_URL;
-  if (!url) {
-    throw new Error("DATABASE_URL is not set");
+function requiredEnv(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    throw new Error(`${name} is not set`);
   }
-  return url;
+  return value;
+}
+
+export function getDatabaseUrl(): string {
+  return requiredEnv("DATABASE_URL");
 }
 
 export function getAppTimezone(): string {
@@ -13,13 +17,15 @@ export function getAppTimezone(): string {
 }
 
 export function getBetterAuthSecret(): string {
-  const secret = process.env.BETTER_AUTH_SECRET;
-  if (!secret) {
-    throw new Error("BETTER_AUTH_SECRET is not set");
-  }
-  return secret;
+  return requiredEnv("BETTER_AUTH_SECRET");
 }
 
 export function getBetterAuthUrl(): string {
-  return process.env.BETTER_AUTH_URL || "http://127.0.0.1:43147";
+  const raw = requiredEnv("BETTER_AUTH_URL");
+  try {
+    new URL(raw);
+  } catch {
+    throw new Error("BETTER_AUTH_URL is not a valid URL");
+  }
+  return raw;
 }

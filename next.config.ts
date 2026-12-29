@@ -1,14 +1,14 @@
 import type { NextConfig } from "next";
 
 function allowedActionOrigins(): string[] {
-  const raw = process.env.BETTER_AUTH_URL;
+  const raw = process.env.BETTER_AUTH_URL?.trim();
   if (!raw) {
     return [];
   }
   try {
     return [new URL(raw).host];
   } catch {
-    return [];
+    throw new Error("BETTER_AUTH_URL is not a valid URL");
   }
 }
 

@@ -7,9 +7,9 @@
   },
   "scripts": {
     "dev": "next dev -H 127.0.0.1 -p 43147",
-    "build": "npm run db:migrate && npm run admin:ensure && npm run build:app",
-    "build:app": "next build --webpack",
-    "start": "next start -H 127.0.0.1 -p 43147",
+    "build": "node scripts/require-env.mjs --database --auth && npm run db:migrate && npm run admin:ensure && npm run build:app",
+    "build:app": "node scripts/require-env.mjs --auth && next build --webpack",
+    "start": "node scripts/start-standalone.mjs",
     "start:standalone": "node scripts/start-standalone.mjs",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
