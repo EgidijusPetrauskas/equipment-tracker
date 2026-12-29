@@ -79,6 +79,7 @@ export function HistoryList({
               {canCorrect ? (
                 <CorrectMovementDialog
                   movementId={latest.id}
+                  undoesCorrection={corrections.length > 0}
                   summary={`${movementTypeLabel(latest.subject, latest.type)}: ${routeLabel(latest, original.type)}`}
                 />
               ) : null}

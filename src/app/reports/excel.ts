@@ -80,13 +80,15 @@ export function excelWallClock(
   );
 }
 
+const PHONE_NUMBER = /^\+[\d\s()-]+$/;
+
 /**
- * Keep text readable while stopping Excel from treating it as a formula.
- * A leading apostrophe is Excel's text marker and is not shown in the cell.
+ * Text that looks like a formula gets a leading apostrophe, so it stays text if the sheet
+ * is edited or saved as CSV. Excel shows that apostrophe, so phone numbers are left alone.
  */
 export function excelSafeText(value: string | null | undefined): string {
   if (value == null) return "";
-  if (/^[=+\-@]/.test(value)) {
+  if (/^[=+\-@]/.test(value) && !PHONE_NUMBER.test(value)) {
     return `'${value}`;
   }
   return value;

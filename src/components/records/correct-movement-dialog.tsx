@@ -20,9 +20,11 @@ import { text } from "@/lib/text";
 export function CorrectMovementDialog({
   movementId,
   summary,
+  undoesCorrection,
 }: {
   movementId: string;
   summary: string;
+  undoesCorrection: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
@@ -45,7 +47,7 @@ export function CorrectMovementDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button variant="outline" className="h-11 px-4" />}>
-        {text.history.correct}
+        {undoesCorrection ? text.history.undoCorrection : text.history.correct}
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>

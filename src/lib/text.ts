@@ -157,6 +157,7 @@ export const text = {
     entered: (when: string, who: string | null) =>
       who ? `Entered: ${when} by ${who}` : `Entered: ${when}`,
     correct: "Correct",
+    undoCorrection: "Undo correction",
     correctTitle: "Correct this movement?",
     correctText: (summary: string) =>
       `${summary}. The original stays in the history. A correction reverses it from the original date and cannot be edited later.`,

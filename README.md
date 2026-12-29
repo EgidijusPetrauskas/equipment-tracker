@@ -1,15 +1,25 @@
 # Equipment Tracker
 
-Equipment Tracker records every equipment movement and shows where each item was on any date. Managers record handovers. Accountants open a date and download an Excel file. Admins add users, set roles, and review the activity log.
+Equipment Tracker shows which site each piece of equipment and each employee is set to, now and on any past date. Managers record moves. Accountants open a date and download an Excel file. Admins add users, set roles, and review the activity log.
 
-There is no public sign-up. Employees named on a movement do not log in.
+There is no public sign-up. Employees do not log in.
+
+## How it works
+
+- Every item is one single thing with its own inventory number. There are no quantities.
+- Equipment and employees work the same way. Each one is set to a site, or to the warehouse, and is moved with a date. A move can be entered late, as long as it fits the history.
+- Moves are never edited or deleted. A mistake is fixed with a correction, and both stay in the history.
+- Equipment at a site can also have one employee who has it. This is optional. Equipment in the warehouse has no employee, so returning an item or writing it off clears the employee.
+- An item's site and its employee's site are recorded separately. Moving an employee does not move their equipment. The app lists those items before the move is saved.
+- An item is written off before it is archived. An employee who still has equipment cannot be archived. A site can be archived when nothing and nobody is there.
+- Reports show where equipment and employees were at the end of a chosen day. The Excel file has three sheets: equipment, employees, and the movements of both.
 
 ## Roles
 
 | Role | What they can do |
 | --- | --- |
 | Admin | Everything a manager can do, plus users, roles, password resets, authenticator resets, and the activity log. An admin must use an authenticator app. |
-| Manager | Record movements and corrections. Add, edit, and archive equipment, sites, and employees. View records and export reports. |
+| Manager | Record movements and corrections. Add, edit, and archive equipment, employees, and sites. View records and export reports. |
 | Accountant | View records and export reports. |
 
 The last active admin cannot be disabled or demoted.
@@ -26,7 +36,7 @@ You need Node.js 20.19 or newer, and Docker for the local MariaDB server.
 bash scripts/setup-mariadb.sh
 ```
 
-MariaDB listens on `127.0.0.1:3307`. The script creates the app database and a separate test database. MySQL 8 also works if you point `DATABASE_URL` at it.
+MariaDB listens on `127.0.0.1:3307`. The script creates the app database and a separate test database. MySQL 8 also works if you point `DATABASE_URL` at it. If a local MySQL 8 without TLS refuses the connection, add `?allowPublicKeyRetrieval=true` to the end of the address.
 
 2. Copy the example environment file, set a real local secret, and install packages:
 
@@ -43,7 +53,7 @@ npm run admin:create -- --email admin@example.com --name "Site Admin" --password
 npm run db:seed
 ```
 
-`db:migrate` creates the tables. `admin:create` creates the first admin and then refuses to run again. That admin must change the password at first login. `db:seed` loads sample sites, equipment, movements, and the sample logins below. It refuses to run if items already exist. Do not load sample data into a live company database.
+`db:migrate` creates the tables. `admin:create` creates the first admin and then refuses to run again. That admin must change the password at first login. `db:seed` loads sample sites, equipment, employees, movements, and the sample logins below. It refuses to run if items already exist. Do not load sample data into a live company database.
 
 3. Start the app:
 
@@ -74,6 +84,23 @@ The command prints one code and then exits. Codes change every 30 seconds. Enter
 
 The admin created by `admin:create` is a separate account from the sample admin. Sign in as `admin@example.com` with `change-me-now`, choose a new password, then set up an authenticator. Save the backup codes the app shows. They are shown once.
 
+## Update a local copy
+
+```bash
+git pull
+npm install
+npm run db:migrate
+```
+
+Earlier versions stored some items as an amount, such as 40 helmets. This version does not. If your local database still has such items, `db:migrate` stops, lists them, and changes nothing. The old sample data has them. Delete the local data and load the new sample data:
+
+```bash
+npm run db:reset
+npm run db:seed
+```
+
+`db:reset` deletes everything in the local database, including users. It asks you to type the database name first, and it refuses to run against a database on another computer. Afterwards, sign in with the sample logins, or run `admin:create` again before `db:seed` if you want your own first admin.
+
 ## Scripts
 
 | Command | What it does |
@@ -82,6 +109,7 @@ The admin created by `admin:create` is a separate account from the sample admin.
 | `npm run db:migrate` | Apply database migrations |
 | `npm run admin:create` | Create the first admin. Local use. |
 | `npm run db:seed` | Load sample data. Local use only. |
+| `npm run db:reset` | Delete everything in the local database and create empty tables. Local use only. |
 | `npm run auth:totp` | Print a local authenticator code |
 | `npm run lint` | Run ESLint |
 | `npm run typecheck` | Generate Next.js route types, then run TypeScript. This works on a fresh clone. |

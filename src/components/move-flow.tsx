@@ -370,9 +370,10 @@ export function MoveFlow({
 
           {canChooseEmployee && employees.length > 0 ? (
             <div className="flex flex-col gap-2">
-              <Label htmlFor="move-employee">{words.employeeOptional}</Label>
+              <Label id="move-employee-label" htmlFor="move-employee">{words.employeeOptional}</Label>
               <Button
                 id="move-employee"
+                aria-labelledby="move-employee-label move-employee"
                 type="button"
                 variant="outline"
                 className="h-12 justify-start text-base"

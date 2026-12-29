@@ -212,7 +212,8 @@ describe("reports export", () => {
 
   it("keeps formula-like text readable and preserves Lithuanian letters", () => {
     expect(excelSafeText("=1+1")).toBe("'=1+1");
-    expect(excelSafeText("+370")).toBe("'+370");
+    expect(excelSafeText("+A1")).toBe("'+A1");
+    expect(excelSafeText("+370 600-00001")).toBe("+370 600-00001");
     expect(excelSafeText("-note")).toBe("'-note");
     expect(excelSafeText("@cmd")).toBe("'@cmd");
     expect(excelSafeText("Žygimantas Ąžuolas")).toBe("Žygimantas Ąžuolas");
@@ -408,7 +409,7 @@ describe("reports export", () => {
     );
     expect(rows.map((row) => row[4])).toContain("Žygimantas Ąžuolas");
     expect(rows.map((row) => row[2])).toContain("'+serial");
-    expect(sheetRows(employees, 2)).toEqual([["Žygimantas Ąžuolas", "'+37060000009"]]);
+    expect(sheetRows(employees, 2)).toEqual([["Žygimantas Ąžuolas", "+37060000009"]]);
     expect(
       sheetRows(movements, words.movementColumns.length).map((row) => row[11]),
     ).toEqual(["", "Pastaba: ąžuolas", "'@SUM(A1)"]);

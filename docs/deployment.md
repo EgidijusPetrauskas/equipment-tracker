@@ -257,9 +257,9 @@ Do this on a phone and on a computer, on the live domain.
 1. Open `https://` plus your domain. The browser should show a padlock, and the address should stay on `https://`.
 2. Confirm the sign-in page loads. If the first visit after a quiet period is slow, wait and reload once. Hostinger starts the app again when someone opens it. See [Node.js hosting overview](https://docs.hostinger.com/node.js/overview).
 3. Sign in as the first admin, with the authenticator code.
-4. Add one site and one piece of equipment.
-5. Record one move, then open the item history and confirm the move is listed.
-6. Open the date report, pick today’s date, and download the Excel file. Open the file and confirm it has the locations sheet and the movements sheet.
+4. Add one site, one employee, and one piece of equipment. The last two forms ask for the site.
+5. Record one move, then open the item and confirm the move is in its history.
+6. Open the date report, pick today’s date, and download the Excel file. Open the file and confirm it has three sheets: equipment on date, employees on date, and movements.
 7. Sign out, then sign in again.
 8. If something fails, open **Runtime Logs** on the website dashboard and **Deployments** for the build log. A green build can still fail to start if a setting is missing. See [Creating a Node.js App](https://docs.hostinger.com/node.js/creating-an-app).
 
@@ -284,6 +284,8 @@ Then update the code.
 5. Repeat the checks in section 9.
 
 A later build runs migrations again and leaves the existing admin and records in place. It still does not load sample data.
+
+If a build log says “The database was not updated. Nothing was changed or deleted.”, the database was filled by an early version that stored some items as an amount, such as 40 helmets. The build stops before it changes anything and lists those items. Do not reset a live database. Keep the earlier version running and ask the developer to split each amount into single items first. A new installation never meets this message.
 
 ### If the site was uploaded as a zip
 
