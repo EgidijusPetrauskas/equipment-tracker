@@ -3,6 +3,7 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import type { RowDataPacket } from "mysql2";
 import { getPool } from "@/db";
+import { LITHUANIAN_COLLATION } from "@/db/collation";
 import type { Transaction } from "@/db/lock";
 import {
   clampPage,
@@ -131,7 +132,7 @@ const SOURCES: Record<Subject, SubjectSource> = {
     columns: `NULL AS inventoryNumber, NULL AS serialNumber, NULL AS purchaseValue,
       s.phone AS phone`,
     search: "CONCAT(s.name, ' ', COALESCE(s.phone, ''))",
-    order: "s.name ASC, s.id ASC",
+    order: `s.name COLLATE ${LITHUANIAN_COLLATION} ASC, s.id ASC`,
   },
 };
 

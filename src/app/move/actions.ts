@@ -4,8 +4,9 @@ import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { movementSubmissions, movements } from "@/db/schema";
+import { errorText } from "@/i18n/errors";
+import { getI18n } from "@/i18n/server";
 import { logActivity } from "@/lib/activity";
-import { isAuthError } from "@/lib/auth-errors";
 import { getAppTimezone } from "@/lib/env";
 import { MovementError, recordMovement } from "@/lib/movements";
 import { requirePermission } from "@/lib/session";
@@ -16,9 +17,8 @@ import {
   type RecordedType,
   type Subject,
 } from "@/lib/subjects";
-import { text } from "@/lib/text";
 import { zonedDateTimeToUtc } from "./datetime";
-import { assertSameOriginRequest, CrossSiteRequestError } from "./guard";
+import { assertSameOriginRequest } from "./guard";
 
 const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -119,21 +119,21 @@ type ParsedHandover = {
 function parseHandover(input: RecordHandoverInput): ParsedHandover {
   const requestId = asTrimmed(input.requestId);
   if (!REQUEST_ID.test(requestId)) {
-    throw new MovementError("invalid_input", text.move.missingRequest);
+    throw new MovementError("invalid_input", "requestIdMissing");
   }
   const subject = input.subject;
   const type = isSubject(subject)
     ? RECORDED_TYPES[subject].find((value) => value === input.type)
     : undefined;
   if (!isSubject(subject) || !type) {
-    throw new MovementError("invalid_input", text.movementErrors.badType);
+    throw new MovementError("invalid_input", "movementTypeInvalid");
   }
 
   let effectiveAt: Date;
   try {
     effectiveAt = zonedDateTimeToUtc(asTrimmed(input.effectiveAtLocal), getAppTimezone());
   } catch {
-    throw new MovementError("invalid_input", text.movementErrors.badDate);
+    throw new MovementError("invalid_input", "dateTimeInvalid");
   }
 
   return {
@@ -160,7 +160,7 @@ export async function recordHandover(
     const claim = await claimSubmission(requestId, actor.id);
     if (!claim.claimed) {
       if (claim.row?.userId && claim.row.userId !== actor.id) {
-        return { ok: false, message: text.move.alreadySaving };
+        throw new MovementError("conflict", "moveSaving");
       }
       if (claim.row?.movementId && (await movementExists(claim.row.movementId))) {
         return {
@@ -169,10 +169,7 @@ export async function recordHandover(
           replayed: true,
         };
       }
-      return {
-        ok: false,
-        message: text.move.alreadySaving,
-      };
+      throw new MovementError("conflict", "moveSaving");
     }
 
     try {
@@ -202,18 +199,6 @@ export async function recordHandover(
       throw error;
     }
   } catch (error) {
-    if (error instanceof CrossSiteRequestError) {
-      return { ok: false, message: error.message };
-    }
-    if (isAuthError(error)) {
-      return { ok: false, message: error.message };
-    }
-    if (error instanceof MovementError) {
-      return { ok: false, message: error.message };
-    }
-    return {
-      ok: false,
-      message: text.move.failed,
-    };
+    return { ok: false, message: errorText(await getI18n(), error, "moveNotSaved") };
   }
 }

@@ -1,12 +1,11 @@
 import { AuthCard } from "@/components/auth-card";
 import { TwoFactorForm } from "@/components/two-factor-form";
+import { getI18n } from "@/i18n/server";
 
-export default function TwoFactorPage() {
+export default async function TwoFactorPage() {
+  const { t } = await getI18n();
   return (
-    <AuthCard
-      title="Authenticator code"
-      description="Enter the 6-digit code from your authenticator app, or a backup code."
-    >
+    <AuthCard title={t.auth.twoFactor.title} description={t.auth.twoFactor.description}>
       <TwoFactorForm />
     </AuthCard>
   );

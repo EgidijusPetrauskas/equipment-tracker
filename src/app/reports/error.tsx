@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { RecordsError } from "@/components/records/page-states";
-import { text } from "@/lib/text";
+import { useI18n } from "@/i18n/client";
 
 export default function ReportsError({
   error,
@@ -11,9 +11,10 @@ export default function ReportsError({
   error: Error & { digest?: string };
   retry: () => void;
 }) {
+  const { t } = useI18n();
   useEffect(() => {
     console.error(error);
   }, [error]);
 
-  return <RecordsError title={text.reports.failedTitle} retry={retry} />;
+  return <RecordsError title={t.reports.failedTitle} retry={retry} />;
 }

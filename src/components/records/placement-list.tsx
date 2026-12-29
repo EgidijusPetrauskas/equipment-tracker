@@ -8,10 +8,12 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatDateTime, formatEuro, placeLabel } from "@/lib/format";
+import type { I18n } from "@/i18n";
+import { getI18n } from "@/i18n/server";
+import { EMPTY_VALUE } from "@/i18n/text";
+import { placeLabel } from "@/lib/format";
 import type { PlacedRow } from "@/lib/placements";
 import { subjectHref, type Subject } from "@/lib/subjects";
-import { text } from "@/lib/text";
 
 export type PlacementListOptions = {
   /** Leave out a column that is the same for every row. */
@@ -27,10 +29,13 @@ type Column = {
   plain?: boolean;
 };
 
-const labels = text.records;
-
-function columnsFor(subject: Subject, { hide, detailed }: PlacementListOptions): Column[] {
-  const optional = (value: string | null) => value ?? text.common.none;
+function columnsFor(
+  { t, dateTime, euro }: I18n,
+  subject: Subject,
+  { hide, detailed }: PlacementListOptions,
+): Column[] {
+  const labels = t.records;
+  const optional = (value: string | null) => value ?? EMPTY_VALUE;
   const columns: Column[] =
     subject === "equipment" && detailed
       ? [{ label: labels.serialNumber, value: (row) => optional(row.serialNumber) }]
@@ -38,36 +43,38 @@ function columnsFor(subject: Subject, { hide, detailed }: PlacementListOptions):
   if (subject === "employee") {
     columns.push({ label: labels.phone, value: (row) => optional(row.phone), plain: true });
   }
-  if (hide !== "site") columns.push({ label: labels.site, value: placeLabel });
+  if (hide !== "site") columns.push({ label: labels.site, value: (row) => placeLabel(t, row) });
   if (subject === "equipment" && hide !== "holder") {
     columns.push({ label: labels.employee, value: (row) => optional(row.holderName) });
   }
   if (detailed) {
     columns.push({
       label: labels.lastMoved,
-      value: (row) => formatDateTime(row.lastMovedAt),
+      value: (row) => dateTime(row.lastMovedAt),
     });
   }
   if (subject === "equipment") {
     columns.push({
       label: labels.purchaseValue,
-      value: (row) => formatEuro(row.purchaseValue),
+      value: (row) => euro(row.purchaseValue),
     });
   }
   return columns;
 }
 
-function ArchivedBadge({ row }: { row: PlacedRow }) {
-  return row.archived ? <Badge variant="outline">{text.common.archived}</Badge> : null;
+function ArchivedBadge({ row, label }: { row: PlacedRow; label: string }) {
+  return row.archived ? <Badge variant="outline">{label}</Badge> : null;
 }
 
 /** Cards on phones, a table on wider screens. The same columns serve equipment and employees. */
-export function PlacementList({
+export async function PlacementList({
   subject,
   rows,
   ...options
 }: { subject: Subject; rows: PlacedRow[] } & PlacementListOptions) {
-  const columns = columnsFor(subject, options);
+  const i18n = await getI18n();
+  const { t } = i18n;
+  const columns = columnsFor(i18n, subject, options);
   return (
     <>
       <ul className="flex flex-col gap-2 md:hidden">
@@ -79,14 +86,14 @@ export function PlacementList({
             >
               <span className="flex flex-wrap items-center gap-2 text-base font-medium break-words">
                 {row.name}
-                <ArchivedBadge row={row} />
+                <ArchivedBadge row={row} label={t.common.archivedBadge} />
               </span>
               {row.inventoryNumber ? (
                 <span className="text-muted-foreground">{row.inventoryNumber}</span>
               ) : null}
               {columns.map((column) => {
                 const value = column.value(row);
-                if (value === text.common.none) return null;
+                if (value === EMPTY_VALUE) return null;
                 return (
                   <span key={column.label} className="break-words">
                     {column.plain ? null : (
@@ -104,8 +111,8 @@ export function PlacementList({
         <Table>
           <TableHeader>
             <TableRow>
-              {subject === "equipment" ? <TableHead>{labels.number}</TableHead> : null}
-              <TableHead>{labels.name}</TableHead>
+              {subject === "equipment" ? <TableHead>{t.records.number}</TableHead> : null}
+              <TableHead>{t.records.names[subject]}</TableHead>
               {columns.map((column) => (
                 <TableHead key={column.label}>{column.label}</TableHead>
               ))}
@@ -123,7 +130,7 @@ export function PlacementList({
                     >
                       {row.name}
                     </Link>
-                    <ArchivedBadge row={row} />
+                    <ArchivedBadge row={row} label={t.common.archivedBadge} />
                   </span>
                 </TableCell>
                 {columns.map((column) => (

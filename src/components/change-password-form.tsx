@@ -6,10 +6,13 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { useI18n } from "@/i18n/client";
+import { authErrorText } from "@/i18n/errors";
 import { authClient } from "@/lib/auth-client";
 
 export function ChangePasswordForm() {
   const router = useRouter();
+  const { t } = useI18n();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -19,7 +22,7 @@ export function ChangePasswordForm() {
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (newPassword !== confirmPassword) {
-      setError("The new passwords do not match.");
+      setError(t.auth.changePassword.mismatch);
       return;
     }
     setPending(true);
@@ -31,7 +34,7 @@ export function ChangePasswordForm() {
     });
     setPending(false);
     if (result.error) {
-      setError(result.error.message || "Could not change the password.");
+      setError(authErrorText(t, result.error, t.auth.changePassword.failed));
       return;
     }
     router.push("/");
@@ -47,7 +50,7 @@ export function ChangePasswordForm() {
       ) : null}
       <FieldGroup>
         <Field>
-          <FieldLabel htmlFor="current">Temporary password</FieldLabel>
+          <FieldLabel htmlFor="current">{t.auth.changePassword.current}</FieldLabel>
           <Input
             id="current"
             type="password"
@@ -58,7 +61,7 @@ export function ChangePasswordForm() {
           />
         </Field>
         <Field>
-          <FieldLabel htmlFor="next">New password</FieldLabel>
+          <FieldLabel htmlFor="next">{t.auth.changePassword.next}</FieldLabel>
           <Input
             id="next"
             type="password"
@@ -70,7 +73,7 @@ export function ChangePasswordForm() {
           />
         </Field>
         <Field>
-          <FieldLabel htmlFor="confirm">Confirm new password</FieldLabel>
+          <FieldLabel htmlFor="confirm">{t.auth.changePassword.confirm}</FieldLabel>
           <Input
             id="confirm"
             type="password"
@@ -83,7 +86,7 @@ export function ChangePasswordForm() {
         </Field>
       </FieldGroup>
       <Button type="submit" className="h-10 w-full" disabled={pending}>
-        {pending ? "Saving…" : "Save password"}
+        {pending ? t.common.saving : t.auth.changePassword.submit}
       </Button>
     </form>
   );

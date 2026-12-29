@@ -91,10 +91,10 @@ async function main() {
         `insert into \`user\`
           (id, name, email, email_verified, created_at, updated_at, role, banned, two_factor_enabled, must_change_password)
          values
-          (?, 'Ruta Manager', 'manager@example.local', 1, ?, ?, 'manager', 0, 0, 0),
-          (?, 'Petras Accountant', 'accountant@example.local', 1, ?, ?, 'accountant', 0, 0, 0),
-          (?, 'Sample Admin', 'admin@example.local', 1, ?, ?, 'admin', 0, 1, 0),
-          (?, 'Pending User', 'pending@example.local', 1, ?, ?, 'manager', 0, 0, 1)`,
+          (?, 'Rūta Vadovė', 'manager@example.local', 1, ?, ?, 'manager', 0, 0, 0),
+          (?, 'Petras Buhalteris', 'accountant@example.local', 1, ?, ?, 'accountant', 0, 0, 0),
+          (?, 'Pavyzdinis administratorius', 'admin@example.local', 1, ?, ?, 'admin', 0, 1, 0),
+          (?, 'Naujas naudotojas', 'pending@example.local', 1, ?, ?, 'manager', 0, 0, 1)`,
         [
           managerId, now, now,
           accountantId, now, now,
@@ -156,22 +156,22 @@ async function main() {
         warehouseId = String(warehouseRows[0].id);
         await connection.query(
           `update locations
-           set name = 'Main warehouse', address = 'Sandeliu g. 4, Vilnius', updated_at = ?
+           set name = 'Pagrindinis sandėlis', address = 'Sandėlių g. 4, Vilnius', updated_at = ?
            where id = ?`,
           [now, warehouseId],
         );
       } else {
         await connection.query(
           `insert into locations (id, kind, name, address, archived, created_at, updated_at)
-           values (?, 'warehouse', 'Main warehouse', 'Sandeliu g. 4, Vilnius', 0, ?, ?)`,
+           values (?, 'warehouse', 'Pagrindinis sandėlis', 'Sandėlių g. 4, Vilnius', 0, ?, ?)`,
           [warehouseId, now, now],
         );
       }
       await connection.query(
         `insert into locations (id, kind, name, address, archived, created_at, updated_at)
          values
-          (?, 'site', 'Vilnius office renovation', 'Gedimino pr. 12, Vilnius', 0, ?, ?),
-          (?, 'site', 'Kaunas fit-out', 'Laisves al. 20, Kaunas', 0, ?, ?)`,
+          (?, 'site', 'Vilniaus biuro remontas', 'Gedimino pr. 12, Vilnius', 0, ?, ?),
+          (?, 'site', 'Kauno parduotuvės įrengimas', 'Laisvės al. 20, Kaunas', 0, ?, ?)`,
         [vilniusId, now, now, kaunasId, now, now],
       );
 
@@ -179,8 +179,8 @@ async function main() {
         `insert into employees (id, name, phone, archived, created_at, updated_at)
          values
           (?, 'Jonas Petrauskas', '+37060000001', 0, ?, ?),
-          (?, 'Aiste Kazlauskaite', '+37060000002', 0, ?, ?),
-          (?, 'Mantas Zukauskas', '+37060000003', 0, ?, ?)`,
+          (?, 'Aistė Kazlauskaitė', '+37060000002', 0, ?, ?),
+          (?, 'Mantas Žukauskas', '+37060000003', 0, ?, ?)`,
         [jonasId, now, now, aisteId, now, now, mantasId, now, now],
       );
 
@@ -188,11 +188,11 @@ async function main() {
         `insert into items
           (id, inventory_number, name, serial_number, purchase_value, archived, created_at, updated_at)
          values
-          (?, 'EQ-1001', 'Bosch rotary hammer', 'GBH-220-19', 289.00, 0, ?, ?),
-          (?, 'EQ-1002', 'Hilti laser level', 'PM-40MG', 415.50, 0, ?, ?),
-          (?, 'EQ-1003', 'Makita angle grinder', 'GA5030-77', 96.00, 0, ?, ?),
-          (?, 'EQ-1004', 'Karcher wet vacuum', 'WD6-3312', 179.00, 0, ?, ?),
-          (?, 'EQ-1005', 'Aluminium ladder 3 m', null, 120.00, 0, ?, ?)`,
+          (?, 'EQ-1001', 'Bosch perforatorius', 'GBH-220-19', 289.00, 0, ?, ?),
+          (?, 'EQ-1002', 'Hilti lazerinis nivelyras', 'PM-40MG', 415.50, 0, ?, ?),
+          (?, 'EQ-1003', 'Makita kampinis šlifuoklis', 'GA5030-77', 96.00, 0, ?, ?),
+          (?, 'EQ-1004', 'Kärcher statybinis siurblys', 'WD6-3312', 179.00, 0, ?, ?),
+          (?, 'EQ-1005', 'Aliuminės kopėčios 3 m', null, 120.00, 0, ?, ?)`,
         [
           hammerId, now, now,
           laserId, now, now,
@@ -242,7 +242,7 @@ async function main() {
       add("move", { item: grinderId }, warehouseId, vilniusId, "2026-02-10T10:00:00.000Z", {
         employeeId: jonasId,
         recordedAt: utc("2026-02-20T15:00:00.000Z"),
-        note: "Entered ten days late",
+        note: "Įrašyta po dešimties dienų",
       });
       add("move", { item: hammerId }, warehouseId, vilniusId, "2026-02-12T11:10:00.000Z", {
         employeeId: jonasId,
@@ -253,10 +253,10 @@ async function main() {
       add("move", { item: ladderId }, warehouseId, kaunasId, "2026-02-20T09:35:00.000Z");
       add("return", { item: grinderId }, vilniusId, warehouseId, "2026-02-25T16:00:00.000Z");
       add("use", { item: vacuumId }, kaunasId, null, "2026-03-02T13:00:00.000Z", {
-        note: "Motor burned out",
+        note: "Sudegė variklis",
       });
       add("move", { employee: aisteId }, kaunasId, vilniusId, "2026-03-05T06:00:00.000Z", {
-        note: "The laser level stayed in Kaunas",
+        note: "Lazerinis nivelyras liko Kaune",
       });
       const mistaken = add(
         "move",
@@ -264,12 +264,12 @@ async function main() {
         warehouseId,
         kaunasId,
         "2026-03-10T08:00:00.000Z",
-        { note: "Wrong person" },
+        { note: "Ne tas darbuotojas" },
       );
       add("correction", { employee: mantasId }, kaunasId, warehouseId, "2026-03-10T08:00:00.000Z", {
         recordedAt: utc("2026-03-12T10:00:00.000Z"),
         correctsMovementId: mistaken,
-        note: "Mantas stayed at the warehouse",
+        note: "Mantas liko sandėlyje",
       });
 
       assertSampleHolds(movements);

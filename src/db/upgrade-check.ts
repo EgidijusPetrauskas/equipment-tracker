@@ -1,4 +1,6 @@
 import type mysql from "mysql2/promise";
+import { dictionaries, type Dictionary } from "../i18n/dictionaries";
+import { fill } from "../i18n/text";
 
 type AmountItem = {
   inventoryNumber: string;
@@ -31,27 +33,39 @@ function toAmountItem(row: mysql.RowDataPacket): AmountItem {
   };
 }
 
-export function amountsStopMessage(found: AmountItem[]): string {
+/** Nobody is signed in when the database is updated, so both languages are shown. */
+const DICTIONARIES = [dictionaries.lt, dictionaries.en];
+
+function amountsStopText(t: Dictionary["upgrade"], found: AmountItem[]): string {
   const listed = found
     .slice(0, LISTED_ITEMS)
-    .map((item) => `  ${item.inventoryNumber}  ${item.name}  (${item.received} ${item.unit} received)`);
+    .map(({ inventoryNumber, ...item }) => fill(t.amountsItem, { ...item, number: inventoryNumber }));
   if (found.length > LISTED_ITEMS) {
-    listed.push(`  and ${found.length - LISTED_ITEMS} more`);
+    listed.push(fill(t.amountsMore, { more: found.length - LISTED_ITEMS }));
   }
   return [
-    "The database was not updated. Nothing was changed or deleted.",
+    t.amountsStopped,
     "",
-    "In this version every item is one single thing, but this database has items stored as an amount:",
-    ...listed,
+    t.amountsReason,
+    ...listed.map((line) => `  ${line}`),
     "",
-    "Updating would lose those amounts, so the update stopped.",
+    t.amountsLost,
     "",
-    "If this is a local copy with sample data, delete it and start again:",
+    t.amountsLocal,
     "  npm run db:reset",
     "",
-    "If this is real company data, do not reset it. Keep using the previous version, and ask the",
-    "developer to split each amount into single items first.",
+    t.amountsReal,
   ].join("\n");
+}
+
+/** The upgrade was refused before anything changed. */
+export class UpgradeError extends Error {
+  readonly code = "amounts_would_be_lost";
+
+  constructor(found: AmountItem[]) {
+    super(DICTIONARIES.map((t) => amountsStopText(t.upgrade, found)).join("\n\n---\n\n"));
+    this.name = "UpgradeError";
+  }
 }
 
 /**
@@ -79,7 +93,7 @@ export async function checkBeforeUpgrade(
      order by i.inventory_number`,
   );
   if (amountRows.length > 0) {
-    throw new Error(amountsStopMessage(amountRows.map(toAmountItem)));
+    throw new UpgradeError(amountRows.map(toAmountItem));
   }
 
   const [unitRows] = await connection.query<mysql.RowDataPacket[]>(
@@ -88,8 +102,7 @@ export async function checkBeforeUpgrade(
   );
   return unitRows
     .map(toAmountItem)
-    .map(
-      (item) =>
-        `${item.inventoryNumber} ${item.name} is now one single item. Its unit "${item.unit}" is no longer stored.`,
+    .flatMap(({ inventoryNumber, name, unit }) =>
+      DICTIONARIES.map((t) => fill(t.upgrade.unitRemoved, { number: inventoryNumber, name, unit })),
     );
 }

@@ -65,9 +65,10 @@ const ADMIN_SECRET = "test-admin-totp-secret-32chars!!";
 
 let requestHeaders = new Headers();
 
-vi.mock("next/headers", () => ({
-  headers: async () => requestHeaders,
-}));
+vi.mock("next/headers", async () => {
+  const { nextHeaders } = await import("./next-headers");
+  return nextHeaders(() => requestHeaders);
+});
 
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {

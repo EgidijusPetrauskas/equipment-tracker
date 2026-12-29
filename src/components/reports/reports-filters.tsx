@@ -8,9 +8,8 @@ import { NativeSelect } from "@/components/native-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { text } from "@/lib/text";
-
-const words = text.reports;
+import { useI18n } from "@/i18n/client";
+import { fill } from "@/i18n/text";
 
 function FilterField({
   id,
@@ -44,6 +43,7 @@ function FilterSelect({
   value: string | null;
   onChange: (value: string | null) => void;
 }) {
+  const { t } = useI18n();
   return (
     <FilterField id={id} label={label}>
       <NativeSelect
@@ -54,7 +54,7 @@ function FilterSelect({
         <option value="">{all}</option>
         {options.map((option) => (
           <option key={option.id} value={option.id}>
-            {option.archived ? text.common.archivedOption(option.name) : option.name}
+            {option.archived ? fill(t.common.archivedOption, { name: option.name }) : option.name}
           </option>
         ))}
       </NativeSelect>
@@ -70,6 +70,8 @@ export function ReportsFilters({
   options: ReportFilterOptions;
 }) {
   const router = useRouter();
+  const { t } = useI18n();
+  const words = t.reports;
   const [draft, setDraft] = useState(query);
   const update = (patch: Partial<ReportQuery>) =>
     setDraft((current) => ({ ...current, ...patch }));
@@ -114,7 +116,7 @@ export function ReportsFilters({
           required
         />
       </FilterField>
-      <FilterField id="report-search" label={words.search}>
+      <FilterField id="report-search" label={t.common.search}>
         <Input
           id="report-search"
           className="h-11"

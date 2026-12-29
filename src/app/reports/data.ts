@@ -3,6 +3,7 @@ import "server-only";
 import { asc } from "drizzle-orm";
 import { REPORT_PAGE_SIZE, type ReportPages, type ReportQuery } from "@/app/reports/params";
 import { db } from "@/db";
+import { inLithuanianOrder } from "@/db/collation";
 import { employees, locations } from "@/db/schema";
 import {
   clampPage,
@@ -48,11 +49,11 @@ export async function loadReportFilterOptions(): Promise<ReportFilterOptions> {
     db
       .select({ id: locations.id, name: locations.name, archived: locations.archived })
       .from(locations)
-      .orderBy(asc(locations.name)),
+      .orderBy(asc(inLithuanianOrder(locations.name))),
     db
       .select({ id: employees.id, name: employees.name, archived: employees.archived })
       .from(employees)
-      .orderBy(asc(employees.name)),
+      .orderBy(asc(inLithuanianOrder(employees.name))),
   ]);
   return { locations: locationRows, employees: employeeRows };
 }

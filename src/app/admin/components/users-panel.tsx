@@ -42,6 +42,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { useI18n } from "@/i18n/client";
+import type { Dictionary } from "@/i18n/dictionaries";
+import { fill } from "@/i18n/text";
 import { APP_ROLES, type AppRole } from "@/lib/roles";
 import {
   changeRoleAction,
@@ -63,15 +66,6 @@ export type AdminUserView = {
   lastLoginLabel: string;
 };
 
-const ROLE_LABELS: Record<AppRole, string> = {
-  admin: "Admin",
-  manager: "Manager",
-  accountant: "Accountant",
-};
-
-const LAST_ADMIN_HELP =
-  "This is the last active admin. At least one admin must stay able to sign in, manage users, and recover access if someone loses a phone or password.";
-
 type ConfirmState =
   | { kind: "role"; user: AdminUserView; role: AppRole }
   | { kind: "disable"; user: AdminUserView }
@@ -81,6 +75,7 @@ type ConfirmState =
   | null;
 
 export function UsersPanel({ users }: { users: AdminUserView[] }) {
+  const { t } = useI18n();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -107,61 +102,66 @@ export function UsersPanel({ users }: { users: AdminUserView[] }) {
     startTransition(async () => {
       const result = await action();
       if (!result.ok) {
-        setError(result.error ?? "The change could not be saved.");
+        setError(result.error ?? t.errors.changeNotSaved);
         return;
       }
-      setConfirm(null);
-      setAddOpen(false);
+      closeDialog();
       if (result.temporaryPassword) {
         setCopied(false);
         setSecret({
-          name: result.userName ?? "the user",
+          name: result.userName ?? "",
           password: result.temporaryPassword,
         });
       }
     });
   }
 
+  function closeDialog() {
+    setAddOpen(false);
+    setConfirm(null);
+    setError(null);
+  }
+
+  const errorAlert = error ? (
+    <Alert variant="destructive">
+      <AlertTitle>{t.common.couldNotSave}</AlertTitle>
+      <AlertDescription>{error}</AlertDescription>
+    </Alert>
+  ) : null;
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="font-heading text-xl font-semibold">Users</h2>
+          <h2 className="font-heading text-xl font-semibold">{t.admin.users}</h2>
           <p className="text-sm text-muted-foreground">
-            Add people, change roles, and restore access when someone is locked out.
+            {t.users.description}
           </p>
         </div>
         <Button type="button" onClick={() => setAddOpen(true)}>
-          Add user
+          {t.users.add}
         </Button>
       </div>
 
-      {error ? (
-        <Alert variant="destructive">
-          <AlertTitle>Could not save</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      ) : null}
-
       {activeAdmins <= 1 ? (
         <Alert>
-          <AlertTitle>One active admin</AlertTitle>
-          <AlertDescription>{LAST_ADMIN_HELP}</AlertDescription>
+          <AlertTitle>{t.users.lastAdminTitle}</AlertTitle>
+          <AlertDescription>{t.users.lastAdminHelp}</AlertDescription>
         </Alert>
       ) : null}
 
       {users.length === 0 ? (
         <Empty className="border">
           <EmptyHeader>
-            <EmptyTitle>No users yet</EmptyTitle>
+            <EmptyTitle>{t.users.emptyTitle}</EmptyTitle>
             <EmptyDescription>
-              Add the first person who should sign in besides the current admin.
+              {t.users.empty}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
         <>
-          <div className="grid gap-3 md:hidden">
+          <div className="grid gap-3 xl:hidden">
             {users.map((user) => (
               <UserCard
                 key={user.id}
@@ -176,16 +176,16 @@ export function UsersPanel({ users }: { users: AdminUserView[] }) {
               />
             ))}
           </div>
-          <div className="hidden md:block">
+          <div className="hidden xl:block">
             <Table className="table-fixed">
               <TableHeader>
-                <TableRow>
-                  <TableHead className="w-[22%]">Name</TableHead>
-                  <TableHead className="w-[12%]">Role</TableHead>
-                  <TableHead className="w-[16%]">Status</TableHead>
-                  <TableHead className="w-[10%]">Two-factor</TableHead>
-                  <TableHead className="w-[16%]">Last login</TableHead>
-                  <TableHead>Actions</TableHead>
+                <TableRow className="[&>th]:whitespace-normal">
+                  <TableHead className="w-[22%]">{t.users.name}</TableHead>
+                  <TableHead className="w-[12%]">{t.users.role}</TableHead>
+                  <TableHead className="w-[16%]">{t.users.status}</TableHead>
+                  <TableHead className="w-[10%]">{t.users.twoFactor}</TableHead>
+                  <TableHead className="w-[16%]">{t.users.lastLogin}</TableHead>
+                  <TableHead>{t.users.actions}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -195,12 +195,12 @@ export function UsersPanel({ users }: { users: AdminUserView[] }) {
                       <div className="font-medium">{user.name}</div>
                       <div className="text-muted-foreground">{user.email}</div>
                     </TableCell>
-                    <TableCell>{ROLE_LABELS[user.role]}</TableCell>
+                    <TableCell>{t.roles[user.role]}</TableCell>
                     <TableCell>
                       <StatusBadge user={user} />
                     </TableCell>
                     <TableCell>
-                      {user.twoFactorEnabled ? "On" : "Off"}
+                      {user.twoFactorEnabled ? t.users.on : t.users.off}
                     </TableCell>
                     <TableCell>
                       {user.lastLoginLabel}
@@ -227,18 +227,17 @@ export function UsersPanel({ users }: { users: AdminUserView[] }) {
         </>
       )}
 
-      <Dialog open={addOpen} onOpenChange={setAddOpen}>
+      <Dialog open={addOpen} onOpenChange={(open) => !open && closeDialog()}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add user</DialogTitle>
+            <DialogTitle>{t.users.add}</DialogTitle>
             <DialogDescription>
-              A temporary password is created and shown once. The person must change
-              it at first sign-in.
+              {t.users.addHelp}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">
             <div className="grid gap-1.5">
-              <Label htmlFor="new-user-name">Name</Label>
+              <Label htmlFor="new-user-name">{t.users.name}</Label>
               <Input
                 id="new-user-name"
                 value={name}
@@ -246,7 +245,7 @@ export function UsersPanel({ users }: { users: AdminUserView[] }) {
               />
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="new-user-email">Email</Label>
+              <Label htmlFor="new-user-email">{t.users.email}</Label>
               <Input
                 id="new-user-email"
                 type="email"
@@ -255,8 +254,9 @@ export function UsersPanel({ users }: { users: AdminUserView[] }) {
               />
             </div>
             <div className="grid gap-1.5">
-              <Label>Role</Label>
+              <Label htmlFor="new-user-role">{t.users.role}</Label>
               <Select
+                items={t.roles}
                 value={role}
                 onValueChange={(value) => {
                   if (value && APP_ROLES.includes(value as AppRole)) {
@@ -264,22 +264,23 @@ export function UsersPanel({ users }: { users: AdminUserView[] }) {
                   }
                 }}
               >
-                <SelectTrigger className="w-full">
+                <SelectTrigger id="new-user-role" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {APP_ROLES.map((item) => (
                     <SelectItem key={item} value={item}>
-                      {ROLE_LABELS[item]}
+                      {t.roles[item]}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
           </div>
+          {errorAlert}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setAddOpen(false)}>
-              Cancel
+            <Button type="button" variant="outline" onClick={closeDialog}>
+              {t.common.cancel}
             </Button>
             <Button
               type="button"
@@ -288,26 +289,27 @@ export function UsersPanel({ users }: { users: AdminUserView[] }) {
                 run(() => createUserAction({ name, email, role }))
               }
             >
-              Create user
+              {t.users.create}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={confirm !== null} onOpenChange={(open) => !open && setConfirm(null)}>
+      <Dialog open={confirm !== null} onOpenChange={(open) => !open && closeDialog()}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{confirmTitle(confirm)}</DialogTitle>
-            <DialogDescription>{confirmDescription(confirm)}</DialogDescription>
+            <DialogTitle>{confirmTitle(t, confirm)}</DialogTitle>
+            <DialogDescription>{confirmDescription(t, confirm)}</DialogDescription>
           </DialogHeader>
           {confirm &&
           (confirm.kind === "disable" || confirm.kind === "role") &&
           isLastAdmin(confirm.user) ? (
-            <p className="text-sm">{LAST_ADMIN_HELP}</p>
+            <p className="text-sm">{t.users.lastAdminHelp}</p>
           ) : null}
+          {errorAlert}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setConfirm(null)}>
-              Cancel
+            <Button type="button" variant="outline" onClick={closeDialog}>
+              {t.common.cancel}
             </Button>
             <Button
               type="button"
@@ -338,7 +340,7 @@ export function UsersPanel({ users }: { users: AdminUserView[] }) {
                 }
               }}
             >
-              Confirm
+              {t.common.confirm}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -347,9 +349,9 @@ export function UsersPanel({ users }: { users: AdminUserView[] }) {
       <Dialog open={secret !== null} onOpenChange={(open) => !open && setSecret(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Temporary password</DialogTitle>
+            <DialogTitle>{t.users.secretTitle}</DialogTitle>
             <DialogDescription>
-              Copy this password for {secret?.name}. It will not be shown again.
+              {fill(t.users.secretHelp, { name: secret?.name ?? "" })}
             </DialogDescription>
           </DialogHeader>
           <div className="flex items-center gap-2">
@@ -363,12 +365,12 @@ export function UsersPanel({ users }: { users: AdminUserView[] }) {
                 setCopied(true);
               }}
             >
-              {copied ? "Copied" : "Copy"}
+              {copied ? t.common.copied : t.common.copy}
             </Button>
           </div>
           <DialogFooter>
             <Button type="button" onClick={() => setSecret(null)}>
-              Done
+              {t.common.done}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -378,13 +380,14 @@ export function UsersPanel({ users }: { users: AdminUserView[] }) {
 }
 
 function StatusBadge({ user }: { user: AdminUserView }) {
+  const { t } = useI18n();
   if (user.banned) {
-    return <Badge variant="destructive">Disabled</Badge>;
+    return <Badge variant="destructive">{t.users.disabled}</Badge>;
   }
   if (user.mustChangePassword) {
-    return <Badge variant="secondary">Must change password</Badge>;
+    return <Badge variant="secondary">{t.users.mustChangePassword}</Badge>;
   }
-  return <Badge variant="outline">Active</Badge>;
+  return <Badge variant="outline">{t.users.active}</Badge>;
 }
 
 function UserCard({
@@ -406,6 +409,7 @@ function UserCard({
   onPassword: () => void;
   onAuthenticator: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <Card>
       <CardHeader>
@@ -413,15 +417,15 @@ function UserCard({
         <CardDescription>{user.email}</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-2">
-        <p className="text-sm">Role: {ROLE_LABELS[user.role]}</p>
+        <p className="text-sm">{t.users.role}: {t.roles[user.role]}</p>
         <div className="flex items-center gap-2 text-sm">
-          Status: <StatusBadge user={user} />
+          {t.users.status}: <StatusBadge user={user} />
         </div>
-        <p className="text-sm">Two-factor: {user.twoFactorEnabled ? "On" : "Off"}</p>
+        <p className="text-sm">{t.users.twoFactor}: {user.twoFactorEnabled ? t.users.on : t.users.off}</p>
         <p className="text-sm">
-          Last login: {user.lastLoginLabel}
+          {t.users.lastLogin}: {user.lastLoginLabel}
         </p>
-        {lastAdmin ? <p className="text-sm text-muted-foreground">{LAST_ADMIN_HELP}</p> : null}
+        {lastAdmin ? <p className="text-sm text-muted-foreground">{t.users.lastAdminHelp}</p> : null}
         <UserActions
           user={user}
           lastAdmin={lastAdmin}
@@ -456,9 +460,11 @@ function UserActions({
   onPassword: () => void;
   onAuthenticator: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className="flex min-w-0 flex-col items-start gap-2">
       <Select
+        items={t.roles}
         value={user.role}
         disabled={pending}
         onValueChange={(value) => {
@@ -467,13 +473,13 @@ function UserActions({
           }
         }}
       >
-        <SelectTrigger className="w-full max-w-40">
+        <SelectTrigger aria-label={t.users.role} className="w-full max-w-44">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           {APP_ROLES.map((item) => (
             <SelectItem key={item} value={item} disabled={lastAdmin && item !== "admin"}>
-              {ROLE_LABELS[item]}
+              {t.roles[item]}
             </SelectItem>
           ))}
         </SelectContent>
@@ -481,7 +487,7 @@ function UserActions({
       <div className="flex flex-wrap gap-1.5">
         {user.banned ? (
           <Button type="button" size="sm" variant="outline" disabled={pending} onClick={onEnable}>
-            Enable
+            {t.users.enable}
           </Button>
         ) : (
           <Button
@@ -491,11 +497,11 @@ function UserActions({
             disabled={pending || lastAdmin}
             onClick={onDisable}
           >
-            Disable
+            {t.users.disable}
           </Button>
         )}
         <Button type="button" size="sm" variant="outline" disabled={pending} onClick={onPassword}>
-          Reset password
+          {t.users.resetPassword}
         </Button>
         <Button
           type="button"
@@ -504,43 +510,43 @@ function UserActions({
           disabled={pending || !user.twoFactorEnabled}
           onClick={onAuthenticator}
         >
-          Reset authenticator
+          {t.users.resetAuthenticator}
         </Button>
       </div>
     </div>
   );
 }
 
-function confirmTitle(confirm: ConfirmState): string {
+function confirmTitle(t: Dictionary, confirm: ConfirmState): string {
   switch (confirm?.kind) {
     case "role":
-      return "Change role?";
+      return t.users.roleTitle;
     case "disable":
-      return "Disable access?";
+      return t.users.disableTitle;
     case "enable":
-      return "Enable access?";
+      return t.users.enableTitle;
     case "password":
-      return "Reset password?";
+      return t.users.passwordTitle;
     case "authenticator":
-      return "Reset authenticator?";
+      return t.users.authenticatorTitle;
     default:
-      return "Confirm";
+      return t.common.confirm;
   }
 }
 
-function confirmDescription(confirm: ConfirmState): string {
+function confirmDescription(t: Dictionary, confirm: ConfirmState): string {
   if (!confirm) return "";
   const name = confirm.user.name;
   switch (confirm.kind) {
     case "role":
-      return `${name} will become ${ROLE_LABELS[confirm.role]}. Their current sign-in stays open, but the new role applies on the next request.`;
+      return fill(t.users.roleHelp, { name, role: t.roles[confirm.role] });
     case "disable":
-      return `${name} will be signed out immediately and cannot sign in until an admin enables the account again.`;
+      return fill(t.users.disableHelp, { name });
     case "enable":
-      return `${name} will be able to sign in again with their current password.`;
+      return fill(t.users.enableHelp, { name });
     case "password":
-      return `${name} will be signed out. A new temporary password is shown once, and they must change it at the next sign-in.`;
+      return fill(t.users.passwordHelp, { name });
     case "authenticator":
-      return `${name} will be signed out. Their authenticator and backup codes are removed. An admin must set up two-factor again at the next sign-in.`;
+      return fill(t.users.authenticatorHelp, { name });
   }
 }

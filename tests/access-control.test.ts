@@ -25,9 +25,10 @@ const headerState = {
   current: new Headers(),
 };
 
-vi.mock("next/headers", () => ({
-  headers: async () => headerState.current,
-}));
+vi.mock("next/headers", async () => {
+  const { nextHeaders } = await import("./next-headers");
+  return nextHeaders(() => headerState.current);
+});
 
 vi.mock("next/cache", () => ({
   revalidatePath: () => undefined,

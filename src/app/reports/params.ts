@@ -1,6 +1,8 @@
+import type { Dictionary } from "@/i18n/dictionaries";
+import { LocalizedError, type FieldName } from "@/i18n/errors";
+import { fill } from "@/i18n/text";
 import { getAppTimezone } from "@/lib/env";
 import { firstValue, recordsHref } from "@/lib/paging";
-import { text } from "@/lib/text";
 import { isCalendarDay } from "@/lib/timezone";
 
 export const REPORT_PAGE_SIZE = 25;
@@ -23,16 +25,10 @@ export type ReportQueryInput = {
   q?: string | string[];
 };
 
-export class ReportQueryError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ReportQueryError";
-  }
-}
+export class ReportQueryError extends LocalizedError {}
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,36}$/;
 const SEARCH_MAX = 100;
-const words = text.reports;
 
 /** Today's calendar day in APP_TIMEZONE, as YYYY-MM-DD. */
 export function todayInAppTimezone(now = new Date(), timeZone = getAppTimezone()): string {
@@ -44,20 +40,20 @@ export function todayInAppTimezone(now = new Date(), timeZone = getAppTimezone()
   }).format(now);
 }
 
-function parseDay(value: string, label: string, fallback: string): string {
+function parseDay(value: string, field: FieldName, fallback: string): string {
   const trimmed = value.trim();
   if (!trimmed) return fallback;
   if (!isCalendarDay(trimmed)) {
-    throw new ReportQueryError(words.badDate(label));
+    throw new ReportQueryError("reportDateInvalid", { field });
   }
   return trimmed;
 }
 
-function parseId(value: string, label: string): string | null {
+function parseId(value: string, field: FieldName): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
   if (!ID_PATTERN.test(trimmed)) {
-    throw new ReportQueryError(words.badChoice(label));
+    throw new ReportQueryError("reportChoiceInvalid", { field });
   }
   return trimmed;
 }
@@ -65,7 +61,7 @@ function parseId(value: string, label: string): string | null {
 function parseSearch(value: string): string {
   const trimmed = value.trim();
   if (trimmed.length > SEARCH_MAX) {
-    throw new ReportQueryError(words.searchTooLong(SEARCH_MAX));
+    throw new ReportQueryError("reportSearchTooLong", { max: SEARCH_MAX });
   }
   return trimmed;
 }
@@ -75,19 +71,19 @@ export function parseReportQuery(
   now = new Date(),
 ): ReportQuery {
   const today = todayInAppTimezone(now);
-  const date = parseDay(firstValue(input.date), words.labels.date, today);
-  const from = parseDay(firstValue(input.from), words.labels.periodStart, date);
-  const to = parseDay(firstValue(input.to), words.labels.periodEnd, date);
+  const date = parseDay(firstValue(input.date), "reportDate", today);
+  const from = parseDay(firstValue(input.from), "periodStart", date);
+  const to = parseDay(firstValue(input.to), "periodEnd", date);
   if (from > to) {
-    throw new ReportQueryError(words.periodOrder);
+    throw new ReportQueryError("reportPeriodOrder");
   }
 
   return {
     date,
     from,
     to,
-    locationId: parseId(firstValue(input.location), words.labels.location),
-    employeeId: parseId(firstValue(input.employee), words.labels.employee),
+    locationId: parseId(firstValue(input.location), "reportSite"),
+    employeeId: parseId(firstValue(input.employee), "reportEmployee"),
     search: parseSearch(firstValue(input.q)),
   };
 }
@@ -134,6 +130,6 @@ export function reportsExportHref(query: ReportQuery): string {
   return `/reports/export?${reportSearchParams(query).toString()}`;
 }
 
-export function exportFileName(query: ReportQuery): string {
-  return `equipment-and-employees-${query.date}-movements-${query.from}-to-${query.to}.xlsx`;
+export function exportFileName(t: Dictionary, query: ReportQuery): string {
+  return fill(t.excel.fileName, { date: query.date, from: query.from, to: query.to });
 }

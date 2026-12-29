@@ -12,18 +12,19 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatDateTime, movementTypeLabel, routeLabel } from "@/lib/format";
+import type { I18n } from "@/i18n";
+import { getI18n } from "@/i18n/server";
+import { EMPTY_VALUE, fill } from "@/i18n/text";
+import { movementTypeLabel, routeLabel } from "@/lib/format";
 import type { PageResult } from "@/lib/paging";
 import type { MovementRow } from "@/lib/placements";
 import { subjectHref } from "@/lib/subjects";
-import { text } from "@/lib/text";
-
-const words = text.reports;
 
 function ReportSection({
   title,
   intro,
   emptyTitle,
+  emptyText,
   result,
   hrefFor,
   children,
@@ -31,6 +32,7 @@ function ReportSection({
   title: string;
   intro: string;
   emptyTitle: string;
+  emptyText: string;
   result: PageResult<unknown>;
   hrefFor: (page: number) => string;
   children: React.ReactNode;
@@ -42,7 +44,7 @@ function ReportSection({
         <p className="text-sm text-muted-foreground">{intro}</p>
       </div>
       {result.total === 0 ? (
-        <RecordsEmpty title={emptyTitle} description={words.emptyText} />
+        <RecordsEmpty title={emptyTitle} description={emptyText} />
       ) : (
         children
       )}
@@ -55,7 +57,14 @@ function movedName(row: MovementRow): string {
   return row.inventoryNumber ? `${row.inventoryNumber} ${row.subjectName}` : row.subjectName;
 }
 
-function MovementTable({ rows }: { rows: MovementRow[] }) {
+function MovementTable({
+  i18n: { t, dateTime },
+  rows,
+}: {
+  i18n: I18n;
+  rows: MovementRow[];
+}) {
+  const words = t.reports;
   return (
     <>
       <ul className="flex flex-col gap-2 md:hidden">
@@ -67,19 +76,19 @@ function MovementTable({ rows }: { rows: MovementRow[] }) {
             >
               <span className="text-base font-medium break-words">{movedName(row)}</span>
               <span className="break-words">
-                {movementTypeLabel(row.subject, row.type)}: {routeLabel(row)}
+                {movementTypeLabel(t, row.subject, row.type)}: {routeLabel(t, row)}
               </span>
               {row.employeeName ? (
                 <span>
-                  <span className="text-muted-foreground">{words.employee}: </span>
+                  <span className="text-muted-foreground">{words.handedTo}: </span>
                   {row.employeeName}
                 </span>
               ) : null}
               <span className="text-muted-foreground">
-                {words.happened}: {formatDateTime(row.effectiveAt)}
+                {words.happened}: {dateTime(row.effectiveAt)}
               </span>
               <span className="text-muted-foreground">
-                {words.entered}: {formatDateTime(row.recordedAt)}
+                {words.entered}: {dateTime(row.recordedAt)}
               </span>
               {row.note ? <span className="break-words">{row.note}</span> : null}
             </Link>
@@ -93,7 +102,7 @@ function MovementTable({ rows }: { rows: MovementRow[] }) {
               <TableHead>{words.type}</TableHead>
               <TableHead>{words.what}</TableHead>
               <TableHead>{words.route}</TableHead>
-              <TableHead>{words.employee}</TableHead>
+              <TableHead>{words.handedTo}</TableHead>
               <TableHead>{words.happened}</TableHead>
               <TableHead>{words.entered}</TableHead>
             </TableRow>
@@ -101,7 +110,7 @@ function MovementTable({ rows }: { rows: MovementRow[] }) {
           <TableBody>
             {rows.map((row) => (
               <TableRow key={row.id}>
-                <TableCell>{movementTypeLabel(row.subject, row.type)}</TableCell>
+                <TableCell>{movementTypeLabel(t, row.subject, row.type)}</TableCell>
                 <TableCell className="whitespace-normal">
                   <Link
                     href={subjectHref(row.subject, row.subjectId)}
@@ -110,12 +119,12 @@ function MovementTable({ rows }: { rows: MovementRow[] }) {
                     {movedName(row)}
                   </Link>
                 </TableCell>
-                <TableCell className="whitespace-normal">{routeLabel(row)}</TableCell>
+                <TableCell className="whitespace-normal">{routeLabel(t, row)}</TableCell>
                 <TableCell className="whitespace-normal">
-                  {row.employeeName ?? text.common.none}
+                  {row.employeeName ?? EMPTY_VALUE}
                 </TableCell>
-                <TableCell>{formatDateTime(row.effectiveAt)}</TableCell>
-                <TableCell>{formatDateTime(row.recordedAt)}</TableCell>
+                <TableCell>{dateTime(row.effectiveAt)}</TableCell>
+                <TableCell>{dateTime(row.recordedAt)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -125,13 +134,15 @@ function MovementTable({ rows }: { rows: MovementRow[] }) {
   );
 }
 
-export function ReportsResults({
+export async function ReportsResults({
   query,
   data,
 }: {
   query: ReportQuery;
   data: ReportPageData;
 }) {
+  const i18n = await getI18n();
+  const words = i18n.t.reports;
   const { equipment, employees, movements } = data;
   const hrefWith = (key: keyof ReportPages) => (page: number) =>
     reportsPageHref(query, {
@@ -144,31 +155,34 @@ export function ReportsResults({
   return (
     <div className="flex flex-col gap-8">
       <ReportSection
-        title={words.equipmentOn(query.date)}
+        title={fill(words.equipmentOn, { date: query.date })}
         intro={words.equipmentText}
         emptyTitle={words.noEquipmentTitle}
+        emptyText={words.emptyText}
         result={equipment}
         hrefFor={hrefWith("equipmentPage")}
       >
         <PlacementList subject="equipment" rows={equipment.rows} detailed />
       </ReportSection>
       <ReportSection
-        title={words.employeesOn(query.date)}
+        title={fill(words.employeesOn, { date: query.date })}
         intro={words.employeesText}
         emptyTitle={words.noEmployeesTitle}
+        emptyText={words.emptyText}
         result={employees}
         hrefFor={hrefWith("employeesPage")}
       >
         <PlacementList subject="employee" rows={employees.rows} detailed />
       </ReportSection>
       <ReportSection
-        title={words.movementsBetween(query.from, query.to)}
+        title={fill(words.movementsBetween, { from: query.from, to: query.to })}
         intro={words.movementsText}
         emptyTitle={words.noMovementsTitle}
+        emptyText={words.emptyText}
         result={movements}
         hrefFor={hrefWith("movementsPage")}
       >
-        <MovementTable rows={movements.rows} />
+        <MovementTable i18n={i18n} rows={movements.rows} />
       </ReportSection>
     </div>
   );

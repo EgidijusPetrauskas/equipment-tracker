@@ -2,16 +2,17 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { NoAccess, PageHeading, RecordsLoading } from "@/components/records/page-states";
 import { SiteForm } from "@/components/records/site-form";
+import { getI18n } from "@/i18n/server";
 import { getSite } from "@/lib/records";
 import { loadRecordsViewer } from "@/lib/records-view";
-import { text } from "@/lib/text";
 
 /** Without `params` this adds a site. With them it edits one. */
 type Props = { params?: Promise<{ id: string }> };
 
 async function SiteFormContent({ params }: Props) {
   const viewer = await loadRecordsViewer();
-  const words = text.sites;
+  const { t } = await getI18n();
+  const words = t.sites;
   if (!viewer.canWrite.site) return <NoAccess title={words.noWriteTitle} />;
 
   const site = params ? await getSite((await params).id) : undefined;

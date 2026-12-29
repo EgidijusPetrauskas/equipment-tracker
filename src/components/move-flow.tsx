@@ -12,6 +12,9 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { useI18n } from "@/i18n/client";
+import type { Dictionary } from "@/i18n/dictionaries";
+import { fill } from "@/i18n/text";
 import { equipmentKeptNotice, otherSiteNotice } from "@/lib/notices";
 import type { PlaceOption } from "@/lib/records";
 import {
@@ -20,10 +23,7 @@ import {
   type RecordedType,
   type Subject,
 } from "@/lib/subjects";
-import { text } from "@/lib/text";
 import { cn } from "@/lib/utils";
-
-const words = text.move;
 
 /** An item or an employee, in the one shape the flow works with. */
 type Movable = {
@@ -45,14 +45,14 @@ type Draft = {
   note: string;
 };
 
-function whereIs(subject: Subject, movable: Movable): string {
+function whereIs(t: Dictionary, subject: Subject, movable: Movable): string {
   if (!movable.place) {
     return movable.status === "ended"
-      ? text.status[subject].ended
-      : text.status[subject].unset;
+      ? t.status[subject].ended
+      : t.status[subject].unset;
   }
   return movable.holderName
-    ? `${movable.place.name} · ${text.records.hasIt(movable.holderName)}`
+    ? `${movable.place.name} · ${fill(t.records.hasIt, { name: movable.holderName })}`
     : movable.place.name;
 }
 
@@ -81,6 +81,9 @@ export function MoveFlow({
   initialId?: string;
   initialType?: RecordedType;
 }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const words = t.move;
   const { subject, places, employees } = catalog;
   const equipment = useMemo(
     () => unpackEquipment(catalog.equipment, catalog.places, catalog.employees),
@@ -154,17 +157,19 @@ export function MoveFlow({
   const placeName = (id: string | null) => places.find((place) => place.id === id) ?? null;
   const siteNotice = employee
     ? otherSiteNotice(
+        t,
         { name: employee.name, place: placeName(employee.placeId) },
         destination ?? undefined,
       )
     : null;
   const losesHolder =
     movable?.holderName && movable.holderId !== employee?.id
-      ? text.notices.holderCleared(movable.holderName)
+      ? fill(t.notices.holderCleared, { name: movable.holderName })
       : null;
   const keptNotice =
     subject === "employee" && movable
       ? equipmentKeptNotice(
+          i18n,
           movable.name,
           equipment
             .filter((row) => row.holderId === movable.id)
@@ -220,16 +225,16 @@ export function MoveFlow({
       });
       if (result.ok) {
         setSuccess(
-          words.savedText(
-            movable.name,
-            destination?.name ?? text.status[subject].ended,
-          ),
+          fill(words.savedText, {
+            name: movable.name,
+            place: destination?.name ?? t.status[subject].ended,
+          }),
         );
         return;
       }
       message = result.message;
     } catch {
-      message = words.failed;
+      message = t.errors.moveNotSaved;
     }
     setError(message);
     submitting.current = false;
@@ -248,7 +253,7 @@ export function MoveFlow({
           href="/"
           className={cn(buttonVariants({ variant: "outline" }), "h-12 text-base")}
         >
-          {words.home}
+          {t.states.backHome}
         </Link>
       </div>
     );
@@ -273,7 +278,7 @@ export function MoveFlow({
                 "h-11",
               )}
             >
-              {text.subjects[value].title}
+              {t.subjects[value].title}
             </Link>
           ))}
         </nav>
@@ -285,7 +290,7 @@ export function MoveFlow({
           {movable.details ? (
             <p className="text-sm break-words text-muted-foreground">{movable.details}</p>
           ) : null}
-          <p className="mt-1 text-sm break-words">{whereIs(subject, movable)}</p>
+          <p className="mt-1 text-sm break-words">{whereIs(t, subject, movable)}</p>
         </div>
       ) : null}
 
@@ -322,7 +327,7 @@ export function MoveFlow({
               id: row.id,
               title: row.name,
               subtitle: row.details,
-              detail: whereIs(subject, row),
+              detail: whereIs(t, subject, row),
             }))}
             onPick={start}
           />
@@ -349,7 +354,7 @@ export function MoveFlow({
             {movable.place ? <Fact label={words.from} value={movable.place.name} /> : null}
             <Fact
               label={words.to}
-              value={destination?.name ?? text.status[subject].ended}
+              value={destination?.name ?? t.status[subject].ended}
             />
             {losesHolder ? <p className="mt-1">{losesHolder}</p> : null}
           </div>
@@ -380,7 +385,7 @@ export function MoveFlow({
                 aria-expanded={pickingEmployee}
                 onClick={() => setPickingEmployee((open) => !open)}
               >
-                {employee?.name ?? text.records.noEmployee}
+                {employee?.name ?? t.records.noEmployee}
               </Button>
               {pickingEmployee ? (
                 <>
@@ -394,7 +399,7 @@ export function MoveFlow({
                         setPickingEmployee(false);
                       }}
                     >
-                      {text.records.noEmployee}
+                      {t.records.noEmployee}
                     </Button>
                   ) : null}
                   <SearchPicker
@@ -434,7 +439,7 @@ export function MoveFlow({
           </div>
 
           <div className="flex flex-col gap-2">
-            <Label htmlFor="move-note">{text.common.noteOptional}</Label>
+            <Label htmlFor="move-note">{t.common.noteOptional}</Label>
             <Textarea
               id="move-note"
               value={draft.note}
@@ -446,7 +451,7 @@ export function MoveFlow({
           <div className="sticky bottom-16 z-10 flex flex-col gap-2 bg-background/95 py-2 backdrop-blur md:bottom-0">
             {error ? (
               <Alert variant="destructive">
-                <AlertTitle>{words.couldNotSave}</AlertTitle>
+                <AlertTitle>{t.common.couldNotSave}</AlertTitle>
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
             ) : null}
@@ -456,7 +461,7 @@ export function MoveFlow({
               disabled={pending}
               onClick={() => void confirm()}
             >
-              {pending ? text.common.saving : words.confirm}
+              {pending ? t.common.saving : words.confirm}
             </Button>
           </div>
         </div>
@@ -470,7 +475,7 @@ export function MoveFlow({
           disabled={pending}
           onClick={goBack}
         >
-          {text.common.back}
+          {t.common.back}
         </Button>
       ) : null}
     </div>

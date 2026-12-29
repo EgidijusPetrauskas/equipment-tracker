@@ -27,17 +27,19 @@ const authState = {
     mustChangePassword: boolean;
   },
   fetchSite: null as string | null,
+  language: "en",
 };
 
-vi.mock("next/headers", () => ({
-  headers: async () => {
-    const requestHeaders = new Headers();
+vi.mock("next/headers", async () => {
+  const { nextHeaders } = await import("./next-headers");
+  return nextHeaders(() => {
+    const requestHeaders = new Headers({ cookie: `language=${authState.language}` });
     if (authState.fetchSite) {
       requestHeaders.set("sec-fetch-site", authState.fetchSite);
     }
     return requestHeaders;
-  },
-}));
+  });
+});
 
 vi.mock("next/cache", () => ({
   revalidatePath: () => undefined,
@@ -46,10 +48,10 @@ vi.mock("next/cache", () => ({
 vi.mock("@/lib/session", () => ({
   requirePermission: async (permission: Permission) => {
     if (!authState.user) {
-      throw new AuthError("UNAUTHENTICATED", "Sign in to continue.");
+      throw new AuthError("UNAUTHENTICATED", "signInRequired");
     }
     if (!hasPermission(authState.user.role, permission)) {
-      throw new AuthError("FORBIDDEN", "You do not have access to this action.");
+      throw new AuthError("FORBIDDEN", "noAccess");
     }
     return authState.user;
   },
@@ -86,6 +88,7 @@ describe("record server actions", () => {
   beforeEach(async () => {
     authState.user = null;
     authState.fetchSite = "same-origin";
+    authState.language = "en";
     await clearAppTables(pool);
     await seedBaseRecords(pool);
     const now = new Date("2026-01-01T00:00:00.000Z");
@@ -383,7 +386,7 @@ describe("record server actions", () => {
     expect(archived).toBe(!there);
   });
 
-  it("shows a movement error as-is when a correction is refused", async () => {
+  it("explains a refused correction in both languages", async () => {
     asRole("manager", ids.manager);
     const { correctMovementAction } = await import("@/lib/subject-actions");
     const received = await place(person(ids.jonas), ids.vilnius);
@@ -392,5 +395,10 @@ describe("record server actions", () => {
       ok: false,
       error: "This movement has already been corrected.",
     });
+
+    authState.language = "lt";
+    expect(
+      await correctMovementAction(form({ movementId: received.id, itemId: ids.hammer })),
+    ).toEqual({ ok: false, error: "Šis judėjimas jau ištaisytas." });
   });
 });

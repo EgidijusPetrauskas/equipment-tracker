@@ -2,7 +2,6 @@ import { Suspense } from "react";
 import { HomeScreen } from "@/components/home-screen";
 import { ScreenSkeleton } from "@/components/screen-skeleton";
 import { firstValue, type SearchParams } from "@/lib/paging";
-import { text } from "@/lib/text";
 
 export default function HomePage({
   searchParams,
@@ -10,7 +9,7 @@ export default function HomePage({
   searchParams: Promise<SearchParams>;
 }) {
   return (
-    <Suspense fallback={<ScreenSkeleton title={text.home.title} />}>
+    <Suspense fallback={<ScreenSkeleton screen="home" />}>
       <HomePageContent searchParams={searchParams} />
     </Suspense>
   );

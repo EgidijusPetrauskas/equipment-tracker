@@ -31,9 +31,10 @@ const headerState = {
   current: new Headers(),
 };
 
-vi.mock("next/headers", () => ({
-  headers: async () => headerState.current,
-}));
+vi.mock("next/headers", async () => {
+  const { nextHeaders } = await import("./next-headers");
+  return nextHeaders(() => headerState.current);
+});
 
 const accountantId = "22222222-2222-4222-8222-222222222222";
 const adminId = "33333333-3333-4333-8333-333333333333";

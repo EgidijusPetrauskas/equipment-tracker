@@ -8,10 +8,10 @@ import { RecordsLoading } from "@/components/records/page-states";
 import { PlacementList } from "@/components/records/placement-list";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
+import { getI18n } from "@/i18n/server";
 import { parsePage, recordsHref, type SearchParams } from "@/lib/paging";
 import { getSiteDetail } from "@/lib/records";
 import { loadRecordsViewer } from "@/lib/records-view";
-import { text } from "@/lib/text";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -30,7 +30,8 @@ async function SiteDetail({ params, searchParams }: Props) {
   if (!detail) notFound();
 
   const { site, equipment, employees } = detail;
-  const words = text.sites;
+  const { t } = await getI18n();
+  const words = t.sites;
   const sections = [
     {
       subject: "equipment" as const,
@@ -53,7 +54,7 @@ async function SiteDetail({ params, searchParams }: Props) {
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-heading text-2xl font-semibold tracking-tight">{site.name}</h1>
-          {site.archived ? <Badge variant="outline">{text.common.archived}</Badge> : null}
+          {site.archived ? <Badge variant="outline">{t.common.archivedBadge}</Badge> : null}
         </div>
         {site.address ? (
           <p className="text-sm text-muted-foreground">{site.address}</p>
@@ -64,7 +65,7 @@ async function SiteDetail({ params, searchParams }: Props) {
         <div className="flex flex-wrap gap-2">
           {site.archived ? (
             <ConfirmAction
-              label={text.common.restore}
+              label={t.common.restore}
               title={words.restoreTitle}
               description={words.restoreText}
               action={restoreSiteAction.bind(null, site.id)}
@@ -75,11 +76,11 @@ async function SiteDetail({ params, searchParams }: Props) {
                 href={`/sites/${site.id}/edit`}
                 className={cn(buttonVariants({ variant: "outline" }), "h-11 px-4")}
               >
-                {text.common.edit}
+                {t.common.edit}
               </Link>
               {site.kind === "site" ? (
                 <ConfirmAction
-                  label={text.common.archive}
+                  label={t.common.archive}
                   title={words.archiveTitle}
                   description={words.archiveText}
                   action={archiveSiteAction.bind(null, site.id)}

@@ -1,9 +1,9 @@
 import "server-only";
 
 import { revalidatePath } from "next/cache";
-import { isAuthError } from "@/lib/auth-errors";
+import { errorText } from "@/i18n/errors";
+import { getI18n } from "@/i18n/server";
 import type { ActionResult } from "@/lib/action-result";
-import { publicErrorMessage } from "@/lib/records";
 import { assertSameSiteRequest } from "@/lib/request-guard";
 import { requirePermission } from "@/lib/session";
 import type { Permission } from "@/lib/permissions";
@@ -35,9 +35,6 @@ export async function runRecordAction(
     }
     return id ? { ok: true, id } : { ok: true };
   } catch (error) {
-    if (isAuthError(error)) {
-      return { ok: false, error: error.message };
-    }
-    return { ok: false, error: publicErrorMessage(error) };
+    return { ok: false, error: errorText(await getI18n(), error) };
   }
 }

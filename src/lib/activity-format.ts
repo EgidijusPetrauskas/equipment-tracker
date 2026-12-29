@@ -1,48 +1,20 @@
+import type { I18n } from "@/i18n";
+import type { Dictionary } from "@/i18n/dictionaries";
+import { fill } from "@/i18n/text";
+
 const SECRET_KEY = /pass(word)?|secret|token|backup|totp|hash|cookie/i;
 
-const ACTION_SENTENCES: Record<string, string> = {
-  "user.create": "added a user",
-  "user.role": "changed a user's role",
-  "user.disable": "disabled a user",
-  "user.enable": "enabled a user",
-  "user.reset_password": "reset a user's password",
-  "user.reset_2fa": "reset a user's authenticator",
-  "admin.create": "created the first admin",
-  "admin.2fa_recovery": "reset an admin authenticator from hosting recovery",
-  seed: "loaded sample data",
-  "equipment.create": "added equipment",
-  "equipment.update": "edited equipment",
-  "equipment.archive": "archived equipment",
-  "equipment.restore": "restored equipment",
-  "equipment.delete": "deleted equipment",
-  "equipment.receive": "received equipment",
-  "item.create": "added equipment",
-  "item.update": "edited equipment",
-  "item.archive": "archived equipment",
-  "site.create": "added a site",
-  "site.update": "edited a site",
-  "site.archive": "archived a site",
-  "site.restore": "restored a site",
-  "site.delete": "deleted a site",
-  "location.create": "added a site",
-  "location.update": "edited a site",
-  "location.archive": "archived a site",
-  "employee.create": "added an employee",
-  "employee.update": "edited an employee",
-  "employee.archive": "archived an employee",
-  "employee.restore": "restored an employee",
-  "employee.delete": "deleted an employee",
-  "movement.record": "recorded a movement",
-  "movement.receive": "recorded a receipt",
-  "movement.move": "recorded a move",
-  "movement.return": "recorded a return",
-  "movement.use": "recorded a use",
-  "movement.correct": "recorded a correction",
-  "movement.correction": "recorded a correction",
-};
+/** Every action the app writes needs a translated sentence. */
+export type ActivityAction = keyof Dictionary["activity"]["actions"];
+
+const SYSTEM_ACTIONS = new Set(["admin.create", "admin.2fa_recovery", "seed"]);
 
 function humanizeAction(action: string): string {
   return action.replaceAll(/[._-]+/g, " ").trim() || "made a change";
+}
+
+function lookUp(labels: Record<string, string>, code: string): string {
+  return Object.hasOwn(labels, code) ? labels[code] : code;
 }
 
 function parseDetails(details: string | null): Record<string, unknown> | null {
@@ -78,15 +50,23 @@ export function redactActivityDetails(details: string | null): string | null {
   return Object.keys(safe).length > 0 ? JSON.stringify(safe) : null;
 }
 
-export function describeActivity(input: {
-  actorName: string | null;
-  action: string;
-  entityType: string;
-  details: string | null;
-}): string {
-  const actor = input.actorName?.trim() || "Someone";
-  const known = ACTION_SENTENCES[input.action];
-  const verb = known ?? humanizeAction(input.action);
+export function activityTypeLabel({ t }: I18n, entityType: string): string {
+  return lookUp(t.activity.types, entityType);
+}
+
+export function describeActivity(
+  { t }: I18n,
+  input: {
+    actorName: string | null;
+    action: string;
+    entityType: string;
+    details: string | null;
+  },
+): string {
+  const text = t.activity;
+  const actor =
+    input.actorName?.trim() ||
+    (SYSTEM_ACTIONS.has(input.action) ? text.systemActor : text.someone);
   const details = parseDetails(redactActivityDetails(input.details));
   const extras: string[] = [];
 
@@ -96,34 +76,35 @@ export function describeActivity(input: {
     extras.push(details.name);
   }
   if (typeof details?.from === "string" && typeof details?.to === "string") {
-    extras.push(`${details.from} to ${details.to}`);
+    extras.push(
+      fill(text.roleChange, {
+        from: lookUp(text.roleNames, details.from),
+        to: lookUp(text.roleNames, details.to),
+      }),
+    );
   }
   if (typeof details?.role === "string" && input.action === "user.create") {
-    extras.push(`as ${details.role}`);
+    extras.push(fill(text.roleAs, { role: lookUp(text.roleNames, details.role) }));
   }
   if (typeof details?.inventoryNumber === "string") {
     extras.push(details.inventoryNumber);
   }
   if (typeof details?.type === "string" && input.entityType === "movement") {
-    extras.push(details.type);
+    extras.push(lookUp(text.movementNames, details.type));
   }
 
-  const entity =
-    input.entityType && input.entityType !== "user" && input.entityType !== "system"
-      ? ` (${input.entityType})`
-      : "";
-  const extra = extras.length > 0 ? `: ${extras.join(", ")}` : "";
-  return `${actor} ${verb}${entity}${extra}.`;
+  let action: string;
+  if (Object.hasOwn(text.actions, input.action)) {
+    action = text.actions[input.action as ActivityAction];
+  } else if (input.entityType && !["user", "system"].includes(input.entityType)) {
+    action = fill(text.unknownAction, {
+      action: humanizeAction(input.action),
+      type: lookUp(text.types, input.entityType),
+    });
+  } else {
+    action = fill(text.unknownActionPlain, { action: humanizeAction(input.action) });
+  }
+  return extras.length > 0
+    ? fill(text.sentenceWithDetails, { actor, action, details: extras.join(", ") })
+    : fill(text.sentence, { actor, action });
 }
-
-export const ACTIVITY_TYPE_FILTERS = [
-  { value: "all", label: "All types" },
-  { value: "user", label: "Users and roles" },
-  { value: "item", label: "Equipment" },
-  { value: "equipment", label: "Equipment" },
-  { value: "location", label: "Sites" },
-  { value: "site", label: "Sites" },
-  { value: "employee", label: "Employees" },
-  { value: "movement", label: "Movements" },
-  { value: "system", label: "System" },
-] as const;

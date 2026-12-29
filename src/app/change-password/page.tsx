@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { AuthCard } from "@/components/auth-card";
 import { ChangePasswordForm } from "@/components/change-password-form";
+import { getI18n } from "@/i18n/server";
 import { getCurrentUser } from "@/lib/session";
 
 export default async function ChangePasswordPage() {
@@ -11,10 +12,11 @@ export default async function ChangePasswordPage() {
   if (!user.mustChangePassword) {
     redirect("/");
   }
+  const { t } = await getI18n();
   return (
     <AuthCard
-      title="Choose a new password"
-      description="This account still uses a temporary password. Set a new one before continuing."
+      title={t.auth.changePassword.title}
+      description={t.auth.changePassword.description}
     >
       <ChangePasswordForm />
     </AuthCard>

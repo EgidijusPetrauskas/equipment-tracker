@@ -1,0 +1,1 @@
+ALTER TABLE `user` ADD `language` enum('lt','en') DEFAULT 'lt' NOT NULL;

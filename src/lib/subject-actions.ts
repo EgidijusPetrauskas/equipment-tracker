@@ -1,5 +1,6 @@
 "use server";
 
+import { getI18n } from "@/i18n/server";
 import type { ActionResult } from "@/lib/action-result";
 import type { Permission } from "@/lib/permissions";
 import { readOptionalString, readString, runRecordAction } from "@/lib/record-actions";
@@ -15,7 +16,6 @@ import {
 } from "@/lib/records";
 import { requirePermission } from "@/lib/session";
 import { isSubject, subjectHref, type Subject } from "@/lib/subjects";
-import { text } from "@/lib/text";
 
 /** Server actions for equipment and employees. Both kinds of record use the same steps. */
 
@@ -24,12 +24,14 @@ const WRITE: Record<Subject, Permission> = {
   employee: "employees.write",
 };
 
-function runSubjectAction(
+async function runSubjectAction(
   subject: Subject,
   id: string | null,
   work: (actorUserId: string) => Promise<string | void>,
-): Promise<ActionResult> | ActionResult {
-  if (!isSubject(subject)) return { ok: false, error: text.common.unexpected };
+): Promise<ActionResult> {
+  if (!isSubject(subject)) {
+    return { ok: false, error: (await getI18n()).t.errors.unexpected };
+  }
   return runRecordAction(WRITE[subject], work, id ? [subjectHref(subject, id)] : []);
 }
 

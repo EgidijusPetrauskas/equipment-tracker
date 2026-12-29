@@ -6,10 +6,13 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { useI18n } from "@/i18n/client";
+import { authErrorText } from "@/i18n/errors";
 import { authClient } from "@/lib/auth-client";
 
 export function LoginForm() {
   const router = useRouter();
+  const { t } = useI18n();
   const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -26,7 +29,7 @@ export function LoginForm() {
     });
     setPending(false);
     if (result.error) {
-      setError(result.error.message || "Could not sign in.");
+      setError(authErrorText(t, result.error, t.auth.login.failed));
       return;
     }
     if (result.data && "twoFactorRedirect" in result.data && result.data.twoFactorRedirect) {
@@ -47,7 +50,7 @@ export function LoginForm() {
       ) : null}
       <FieldGroup>
         <Field>
-          <FieldLabel htmlFor="email">Email</FieldLabel>
+          <FieldLabel htmlFor="email">{t.auth.login.email}</FieldLabel>
           <Input
             id="email"
             name="email"
@@ -59,7 +62,7 @@ export function LoginForm() {
           />
         </Field>
         <Field>
-          <FieldLabel htmlFor="password">Password</FieldLabel>
+          <FieldLabel htmlFor="password">{t.auth.login.password}</FieldLabel>
           <Input
             id="password"
             name="password"
@@ -72,7 +75,7 @@ export function LoginForm() {
         </Field>
       </FieldGroup>
       <Button type="submit" className="h-10 w-full" disabled={pending}>
-        {pending ? "Signing in…" : "Sign in"}
+        {pending ? t.auth.login.submitting : t.auth.login.submit}
       </Button>
     </form>
   );

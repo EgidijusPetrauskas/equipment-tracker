@@ -7,10 +7,10 @@ import {
   RecordsEmpty,
   RecordsLoading,
 } from "@/components/records/page-states";
+import { getI18n } from "@/i18n/server";
 import { firstValue, parsePage, recordsHref, type SearchParams } from "@/lib/paging";
 import { listSites } from "@/lib/records";
 import { loadRecordsViewer } from "@/lib/records-view";
-import { text } from "@/lib/text";
 
 async function SitesList({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const viewer = await loadRecordsViewer();
@@ -18,7 +18,8 @@ async function SitesList({ searchParams }: { searchParams: Promise<SearchParams>
   const search = firstValue(params.q).trim();
   const archived = firstValue(params.view) === "archived";
   const result = await listSites({ search, archived, page: parsePage(params.page) });
-  const words = text.sites;
+  const { t } = await getI18n();
+  const words = t.sites;
   const addLabel = viewer.canWrite.site && !archived ? words.add : undefined;
 
   return (

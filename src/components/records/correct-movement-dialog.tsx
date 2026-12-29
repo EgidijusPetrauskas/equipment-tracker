@@ -14,8 +14,9 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
+import { useI18n } from "@/i18n/client";
+import { fill } from "@/i18n/text";
 import { correctMovementAction } from "@/lib/subject-actions";
-import { text } from "@/lib/text";
 
 export function CorrectMovementDialog({
   movementId,
@@ -26,6 +27,7 @@ export function CorrectMovementDialog({
   summary: string;
   undoesCorrection: boolean;
 }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -47,22 +49,22 @@ export function CorrectMovementDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button variant="outline" className="h-11 px-4" />}>
-        {undoesCorrection ? text.history.undoCorrection : text.history.correct}
+        {undoesCorrection ? t.history.undoCorrection : t.history.correct}
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{text.history.correctTitle}</DialogTitle>
+          <DialogTitle>{t.history.correctTitle}</DialogTitle>
           <DialogDescription>
-            {text.history.correctText(summary)}
+            {fill(t.history.correctText, { summary })}
           </DialogDescription>
         </DialogHeader>
         <Field>
-          <FieldLabel htmlFor={`note-${movementId}`}>{text.common.noteOptional}</FieldLabel>
+          <FieldLabel htmlFor={`note-${movementId}`}>{t.common.noteOptional}</FieldLabel>
           <Textarea
             id={`note-${movementId}`}
             value={note}
             onChange={(event) => setNote(event.target.value)}
-            placeholder={text.history.correctPlaceholder}
+            placeholder={t.history.correctPlaceholder}
           />
         </Field>
         {error ? (
@@ -77,7 +79,7 @@ export function CorrectMovementDialog({
             className="h-11 px-4"
             onClick={() => setOpen(false)}
           >
-            {text.history.keepOriginal}
+            {t.history.keepOriginal}
           </Button>
           <Button
             type="button"
@@ -85,7 +87,7 @@ export function CorrectMovementDialog({
             disabled={pending}
             onClick={submit}
           >
-            {pending ? text.common.saving : text.history.confirmCorrection}
+            {pending ? t.common.saving : t.history.confirmCorrection}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -15,6 +15,7 @@ import {
   uniqueIndex,
   varchar,
 } from "drizzle-orm/mysql-core";
+import { DEFAULT_LOCALE, LOCALES } from "../i18n/locale";
 
 const utcDateTime = (name: string) =>
   datetime(name, { fsp: 3, mode: "date" });
@@ -36,6 +37,7 @@ export const user = mysqlTable(
     twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
     mustChangePassword: boolean("must_change_password").notNull().default(false),
     lastLoginAt: utcDateTime("last_login_at"),
+    language: mysqlEnum("language", LOCALES).notNull().default(DEFAULT_LOCALE),
   },
   (table) => [
     uniqueIndex("user_email_uidx").on(table.email),

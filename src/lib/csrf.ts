@@ -21,7 +21,7 @@ export function isForbiddenCrossSiteRequest(request: Request): boolean {
 
 export function crossSiteRefusalResponse(): Response {
   return Response.json(
-    { message: "Cross-site request refused." },
+    { code: "CROSS_SITE_REQUEST", message: "Cross-site request refused." },
     { status: 403 },
   );
 }
