@@ -337,13 +337,24 @@ async function pageHistory(
   );
   const total = asNumber(countRows[0]?.total ?? 0);
   const page = clampPage(pageInput, total, pageSize);
-  const originals = await queryRows<RowDataPacket>(
-    `${HISTORY_SELECT}
+  const idRows = await queryRows<RowDataPacket>(
+    `SELECT m.id AS id
+     FROM movements m
      WHERE ${whereSql} AND m.type <> 'correction'
      ORDER BY m.effective_at DESC, m.recorded_at DESC, m.id DESC
      LIMIT ? OFFSET ?`,
     [...whereParams, pageSize, pageOffset(page, pageSize)],
   );
+  const pageIds = idRows.map((row) => String(row.id));
+  const originals =
+    pageIds.length === 0
+      ? []
+      : await queryRows<RowDataPacket>(
+          `${HISTORY_SELECT}
+           WHERE m.id IN (${placeholders(pageIds.length)})
+           ORDER BY m.effective_at DESC, m.recorded_at DESC, m.id DESC`,
+          pageIds,
+        );
   const originalRows = originals.map(toHistoryRow);
   const corrections = await loadCorrectionChains(originalRows.map((row) => row.id));
   return pageResult([...originalRows, ...corrections], total, page, pageSize);
@@ -495,12 +506,6 @@ export async function pageLocationContents(
   pageSize = RECORD_PAGE_SIZE,
 ): Promise<PageResult<LocationBalance>> {
   const asOf = new Date();
-  const countRows = await queryRows<RowDataPacket>(
-    `SELECT COUNT(*) AS total FROM (${locationBalanceSql(1)}) contents`,
-    [locationId, asOf, locationId, asOf],
-  );
-  const total = asNumber(countRows[0]?.total ?? 0);
-  const page = clampPage(pageInput, total, pageSize);
   const rows = await queryRows<RowDataPacket>(
     `SELECT
         i.id AS itemId,
@@ -519,16 +524,18 @@ export async function pageLocationContents(
      FROM (${locationBalanceSql(1)}) contents
      INNER JOIN items i ON i.id = contents.itemId
      INNER JOIN locations l ON l.id = contents.locationId
-     ORDER BY i.inventory_number ASC, i.id ASC
-     LIMIT ? OFFSET ?`,
-    [locationId, asOf, locationId, asOf, pageSize, pageOffset(page, pageSize)],
+     ORDER BY i.inventory_number ASC, i.id ASC`,
+    [locationId, asOf, locationId, asOf],
   );
-  const individualIds = rows
+  const total = rows.length;
+  const page = clampPage(pageInput, total, pageSize);
+  const pageRows = rows.slice(pageOffset(page, pageSize), pageOffset(page, pageSize) + pageSize);
+  const individualIds = pageRows
     .filter((row) => row.kind === "individual")
     .map((row) => String(row.itemId));
   const holders = await holdersForItems(individualIds);
   return pageResult(
-    rows.map((row) => {
+    pageRows.map((row) => {
       const holder = holders.get(String(row.itemId));
       const held =
         row.kind === "individual" && asNumber(row.quantity) === 1 ? holder : undefined;
