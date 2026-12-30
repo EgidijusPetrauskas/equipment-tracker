@@ -7,6 +7,7 @@ import {
   RecordsLoading,
 } from "@/components/records/page-states";
 import { PlacementList } from "@/components/records/placement-list";
+import { SectionPanel } from "@/components/section-panel";
 import { getI18n } from "@/i18n/server";
 import { firstValue, parsePage, recordsHref, type SearchParams } from "@/lib/paging";
 import { pagePlacements } from "@/lib/placements";
@@ -37,7 +38,7 @@ async function SubjectList({ subject, searchParams }: Props) {
   const addLabel = viewer.canWrite[subject] && !archived ? words.add : undefined;
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
       <PageHeading title={words.title} intro={words.intro} />
       <ListToolbar
         basePath={basePath}
@@ -49,27 +50,31 @@ async function SubjectList({ subject, searchParams }: Props) {
         addLabel={addLabel}
       />
       {result.total === 0 ? (
-        <RecordsEmpty
-          title={archived ? words.emptyArchivedTitle : words.emptyTitle}
-          description={archived ? words.emptyArchivedText : words.emptyText}
-          actionHref={addLabel ? `${basePath}/new` : undefined}
-          actionLabel={addLabel}
-        />
-      ) : (
-        <>
-          <PlacementList subject={subject} rows={result.rows} />
-          <ListPager
-            result={result}
-            hrefFor={(page) =>
-              recordsHref(basePath, {
-                q: search,
-                site,
-                view: archived ? "archived" : undefined,
-                page,
-              })
-            }
+        <SectionPanel>
+          <RecordsEmpty
+            title={archived ? words.emptyArchivedTitle : words.emptyTitle}
+            description={archived ? words.emptyArchivedText : words.emptyText}
+            actionHref={addLabel ? `${basePath}/new` : undefined}
+            actionLabel={addLabel}
           />
-        </>
+        </SectionPanel>
+      ) : (
+        <SectionPanel>
+          <div className="flex flex-col gap-3">
+            <PlacementList subject={subject} rows={result.rows} />
+            <ListPager
+              result={result}
+              hrefFor={(page) =>
+                recordsHref(basePath, {
+                  q: search,
+                  site,
+                  view: archived ? "archived" : undefined,
+                  page,
+                })
+              }
+            />
+          </div>
+        </SectionPanel>
       )}
     </div>
   );

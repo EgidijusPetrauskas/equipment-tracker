@@ -4,6 +4,7 @@ import { HomeFilters } from "@/components/home-filters";
 import { ListPager } from "@/components/records/list-pager";
 import { PageHeading, RecordsEmpty } from "@/components/records/page-states";
 import { PlacementList } from "@/components/records/placement-list";
+import { SectionPanel } from "@/components/section-panel";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { getI18n } from "@/i18n/server";
@@ -39,17 +40,18 @@ function SiteGroup({
   hrefFor: (page: number) => string;
 }) {
   return (
-    <section className="flex flex-col gap-3">
-      <h2 className="font-heading text-lg font-medium">{title}</h2>
-      {result.total === 0 ? (
-        <RecordsEmpty title={emptyTitle} description={emptyText} />
-      ) : (
-        <>
-          <PlacementList subject={subject} rows={result.rows} hide="site" />
-          <ListPager result={result} hrefFor={hrefFor} />
-        </>
-      )}
-    </section>
+    <SectionPanel title={title}>
+      <div className="flex flex-col gap-3">
+        {result.total === 0 ? (
+          <RecordsEmpty title={emptyTitle} description={emptyText} />
+        ) : (
+          <>
+            <PlacementList subject={subject} rows={result.rows} hide="site" />
+            <ListPager result={result} hrefFor={hrefFor} />
+          </>
+        )}
+      </div>
+    </SectionPanel>
   );
 }
 
@@ -119,7 +121,7 @@ export async function HomeScreen({
   const siteName = places.find((place) => place.id === site)?.name ?? "";
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-8">
       <PageHeading title={words.title} intro={words.intro} />
 
       {hasPermission(user.role, "movements.record") ? (
@@ -177,22 +179,24 @@ export async function HomeScreen({
       ) : null}
 
       {results?.length === 0 ? (
-        <RecordsEmpty title={words.noResultsTitle} description={words.noResultsText} />
+        <SectionPanel>
+          <RecordsEmpty title={words.noResultsTitle} description={words.noResultsText} />
+        </SectionPanel>
       ) : null}
       {results?.map(({ subject, rows, more }) => (
-        <section key={subject} className="flex flex-col gap-3">
-          <h2 className="font-heading text-lg font-medium">{t.subjects[subject].title}</h2>
-          <PlacementList subject={subject} rows={rows} />
-          {more ? (
-            <p className="text-sm text-muted-foreground">
-              {fill(words.moreResults, { shown: RESULTS_PER_SUBJECT })}
-            </p>
-          ) : null}
-        </section>
+        <SectionPanel key={subject} title={t.subjects[subject].title}>
+          <div className="flex flex-col gap-3">
+            <PlacementList subject={subject} rows={rows} />
+            {more ? (
+              <p className="text-sm text-muted-foreground">
+                {fill(words.moreResults, { shown: RESULTS_PER_SUBJECT })}
+              </p>
+            ) : null}
+          </div>
+        </SectionPanel>
       ))}
 
-      <section className="flex flex-col gap-3">
-        <h2 className="font-heading text-lg font-medium">{words.recent}</h2>
+      <SectionPanel title={words.recent}>
         {recent.length === 0 ? (
           <RecordsEmpty title={words.noRecentTitle} description={words.noRecentText} />
         ) : (
@@ -201,7 +205,7 @@ export async function HomeScreen({
               <li key={movement.id} className="min-w-0">
                 <Link
                   href={subjectHref(movement.subject, movement.subjectId)}
-                  className="flex min-h-14 min-w-0 flex-col rounded-xl border px-4 py-3 text-sm hover:bg-muted"
+                  className="flex min-h-14 min-w-0 flex-col rounded-xl border bg-background px-4 py-3 text-sm hover:bg-muted"
                 >
                   <span className="text-base font-medium break-words">
                     {movement.subjectName}
@@ -221,7 +225,7 @@ export async function HomeScreen({
             ))}
           </ul>
         )}
-      </section>
+      </SectionPanel>
     </div>
   );
 }

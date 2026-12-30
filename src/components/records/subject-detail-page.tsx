@@ -6,6 +6,7 @@ import { HistoryList } from "@/components/records/history-list";
 import { ListPager } from "@/components/records/list-pager";
 import { RecordsLoading } from "@/components/records/page-states";
 import { PlacementList } from "@/components/records/placement-list";
+import { SectionPanel } from "@/components/section-panel";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import type { I18n } from "@/i18n";
@@ -114,10 +115,9 @@ function WhereNow({ i18n: { t, dateTime }, row }: { i18n: I18n; row: PlacedRow }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="flex flex-col gap-3">
-      <h2 className="font-heading text-lg font-medium">{title}</h2>
-      {children}
-    </section>
+    <SectionPanel title={title}>
+      <div className="flex flex-col gap-3">{children}</div>
+    </SectionPanel>
   );
 }
 
@@ -156,7 +156,7 @@ async function SubjectDetail({ subject, params, searchParams }: Props) {
       : [row.phone];
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-8">
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-heading text-2xl font-semibold tracking-tight">{row.name}</h1>

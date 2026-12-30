@@ -80,7 +80,7 @@ export default async function ReportsPage({
 }) {
   const words = (await getI18n()).t.reports;
   return (
-    <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-4 overflow-x-hidden">
+    <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-6 overflow-x-hidden">
       <PageHeading title={words.title} intro={words.intro} />
       <Suspense fallback={<ReportsLoading />}>
         <ReportsContent searchParams={searchParams} />
