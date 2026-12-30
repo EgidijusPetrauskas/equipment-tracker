@@ -51,6 +51,9 @@ function ScrollTable({ children }: { children: React.ReactNode }) {
 }
 
 const sticky = "sticky left-0 z-10 border-r bg-card";
+const stickyHead = "sticky left-0 z-20 border-r border-b-2 border-neutral-500 bg-neutral-200";
+const headCell =
+  "border-b-2 border-neutral-500 bg-neutral-200 px-3 py-2 text-left text-sm font-bold whitespace-nowrap text-foreground";
 
 function DaysTable({
   report,
@@ -66,10 +69,10 @@ function DaysTable({
   return (
     <ScrollTable>
       <thead>
-        <tr className="border-b">
-          <th className={cn(sticky, "px-3 py-2 text-left font-medium")}>{words.day}</th>
+        <tr>
+          <th className={cn(stickyHead, headCell)}>{words.day}</th>
           {columns.map((column) => (
-            <th key={column.id} className="px-3 py-2 text-left font-medium whitespace-nowrap">
+            <th key={column.id} className={headCell}>
               {column.label}
             </th>
           ))}
@@ -112,17 +115,17 @@ function CountsTable({
   return (
     <ScrollTable>
       <thead>
-        <tr className="border-b">
-          <th className={cn(sticky, "px-3 py-2 text-left font-medium")}>
+        <tr>
+          <th className={cn(stickyHead, headCell)}>
             {t.excel.equipmentColumn}
           </th>
           {report.sites.map((site) => (
-            <th key={site.id} className="px-3 py-2 text-left font-medium whitespace-nowrap">
+            <th key={site.id} className={headCell}>
               {site.name}
             </th>
           ))}
           {withRepair ? (
-            <th className="px-3 py-2 text-left font-medium whitespace-nowrap">{words.repairDays}</th>
+            <th className={headCell}>{words.repairDays}</th>
           ) : null}
         </tr>
       </thead>

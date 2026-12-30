@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/i18n/client";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -33,21 +33,30 @@ export function ConfirmAction({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
+  function setDialogOpen(next: boolean) {
+    setOpen(next);
+    if (!next) setError(null);
+  }
+
   function submit() {
     setError(null);
     startTransition(async () => {
-      const result = await action();
-      if (!result.ok) {
-        setError(result.error);
-        return;
+      try {
+        const result = await action();
+        if (!result?.ok) {
+          setError(result?.error ?? t.errors.unexpected);
+          return;
+        }
+        setDialogOpen(false);
+        router.refresh();
+      } catch {
+        setError(t.errors.unexpected);
       }
-      setOpen(false);
-      router.refresh();
     });
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={setDialogOpen}>
       <DialogTrigger
         render={<Button variant="outline" className="h-11 px-4" />}
       >
@@ -59,8 +68,14 @@ export function ConfirmAction({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         {error ? (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
+          <Alert
+            variant="destructive"
+            className="border-destructive/40 bg-destructive/10"
+          >
+            <AlertTitle>{t.common.couldNotSave}</AlertTitle>
+            <AlertDescription className="text-destructive">
+              {error}
+            </AlertDescription>
           </Alert>
         ) : null}
         <DialogFooter>
@@ -68,7 +83,7 @@ export function ConfirmAction({
             type="button"
             variant="outline"
             className="h-11 px-4"
-            onClick={() => setOpen(false)}
+            onClick={() => setDialogOpen(false)}
           >
             {t.common.cancel}
           </Button>
