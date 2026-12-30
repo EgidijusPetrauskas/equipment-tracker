@@ -6,6 +6,7 @@ import { ConfirmAction } from "@/components/records/confirm-action";
 import { ListPager } from "@/components/records/list-pager";
 import { RecordsLoading } from "@/components/records/page-states";
 import { PlacementList } from "@/components/records/placement-list";
+import { SectionPanel } from "@/components/section-panel";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { getI18n } from "@/i18n/server";
@@ -50,7 +51,7 @@ async function SiteDetail({ params, searchParams }: Props) {
   ];
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-8">
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-heading text-2xl font-semibold tracking-tight">{site.name}</h1>
@@ -92,24 +93,25 @@ async function SiteDetail({ params, searchParams }: Props) {
       ) : null}
 
       {sections.map(({ subject, title, empty, result, pageKey }) => (
-        <section key={subject} className="flex flex-col gap-3">
-          <h2 className="font-heading text-lg font-medium">{title}</h2>
-          {result.total === 0 ? (
-            <p className="text-sm text-muted-foreground">{empty}</p>
-          ) : (
-            <PlacementList subject={subject} rows={result.rows} hide="site" />
-          )}
-          <ListPager
-            result={result}
-            hrefFor={(page) =>
-              recordsHref(`/sites/${site.id}`, {
-                equipmentPage: equipment.page,
-                employeesPage: employees.page,
-                [pageKey]: page,
-              })
-            }
-          />
-        </section>
+        <SectionPanel key={subject} title={title}>
+          <div className="flex flex-col gap-3">
+            {result.total === 0 ? (
+              <p className="text-sm text-muted-foreground">{empty}</p>
+            ) : (
+              <PlacementList subject={subject} rows={result.rows} hide="site" />
+            )}
+            <ListPager
+              result={result}
+              hrefFor={(page) =>
+                recordsHref(`/sites/${site.id}`, {
+                  equipmentPage: equipment.page,
+                  employeesPage: employees.page,
+                  [pageKey]: page,
+                })
+              }
+            />
+          </div>
+        </SectionPanel>
       ))}
     </div>
   );

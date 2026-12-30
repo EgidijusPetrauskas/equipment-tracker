@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReportPageData } from "@/app/reports/data";
 import { reportsPageHref, type ReportQuery } from "@/app/reports/params";
 import { RecordsEmpty } from "@/components/records/page-states";
+import { SectionPanel } from "@/components/section-panel";
 import { buttonVariants } from "@/components/ui/button";
 import type { Dictionary } from "@/i18n/dictionaries";
 import { getI18n } from "@/i18n/server";
@@ -49,7 +50,7 @@ function ScrollTable({ children }: { children: React.ReactNode }) {
   );
 }
 
-const sticky = "sticky left-0 z-10 border-r bg-background";
+const sticky = "sticky left-0 z-10 border-r bg-card";
 
 function DaysTable({
   report,
@@ -175,51 +176,50 @@ export async function ReportsResults({
     });
 
   if (report.subjects.length === 0) {
-    return <RecordsEmpty title={emptyTitle} description={words.emptyText} />;
+    return (
+      <SectionPanel>
+        <RecordsEmpty title={emptyTitle} description={words.emptyText} />
+      </SectionPanel>
+    );
   }
 
   return (
     <div className="flex min-w-0 flex-col gap-8">
-      <section className="flex min-w-0 flex-col gap-3">
-        <div>
-          <h2 className="font-heading text-lg font-semibold">
-            {employees ? fill(words.daysEmployeeTitle, { month }) : fill(words.daysTitle, { month })}
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            {employees ? words.daysEmployeeText : words.daysText}
-          </p>
+      <SectionPanel
+        title={employees ? fill(words.daysEmployeeTitle, { month }) : fill(words.daysTitle, { month })}
+        description={employees ? words.daysEmployeeText : words.daysText}
+      >
+        <div className="flex min-w-0 flex-col gap-3">
+          <DaysTable report={report} columns={columns.rows} t={t} />
+          <Pager
+            result={columns}
+            hrefFor={(page) => href({ columnsPage: page })}
+            label={fill(words.columnsPager, {
+              page: columns.page,
+              pages: columns.pageCount,
+              total: columns.total,
+            })}
+            t={t}
+          />
         </div>
-        <DaysTable report={report} columns={columns.rows} t={t} />
-        <Pager
-          result={columns}
-          hrefFor={(page) => href({ columnsPage: page })}
-          label={fill(words.columnsPager, {
-            page: columns.page,
-            pages: columns.pageCount,
-            total: columns.total,
-          })}
-          t={t}
-        />
-      </section>
+      </SectionPanel>
 
       {employees ? null : (
-        <section className="flex min-w-0 flex-col gap-3">
-          <div>
-            <h2 className="font-heading text-lg font-semibold">{fill(words.countsTitle, { month })}</h2>
-            <p className="text-sm text-muted-foreground">{words.countsText}</p>
+        <SectionPanel title={fill(words.countsTitle, { month })} description={words.countsText}>
+          <div className="flex min-w-0 flex-col gap-3">
+            <CountsTable report={report} rows={rows.rows} withRepair t={t} />
+            <Pager
+              result={rows}
+              hrefFor={(page) => href({ rowsPage: page })}
+              label={fill(words.rowsPager, {
+                page: rows.page,
+                pages: rows.pageCount,
+                total: rows.total,
+              })}
+              t={t}
+            />
           </div>
-          <CountsTable report={report} rows={rows.rows} withRepair t={t} />
-          <Pager
-            result={rows}
-            hrefFor={(page) => href({ rowsPage: page })}
-            label={fill(words.rowsPager, {
-            page: rows.page,
-            pages: rows.pageCount,
-            total: rows.total,
-          })}
-          t={t}
-          />
-        </section>
+        </SectionPanel>
       )}
     </div>
   );
