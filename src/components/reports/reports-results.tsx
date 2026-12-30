@@ -51,8 +51,9 @@ function ScrollTable({ children }: { children: React.ReactNode }) {
 }
 
 const sticky = "sticky left-0 z-10 border-r bg-card";
-const stickyHead = "sticky left-0 z-20 border-r bg-muted";
-const headCell = "bg-muted px-3 py-2 text-left text-sm font-semibold whitespace-nowrap text-foreground";
+const stickyHead = "sticky left-0 z-20 border-r border-b-2 border-neutral-500 bg-neutral-200";
+const headCell =
+  "border-b-2 border-neutral-500 bg-neutral-200 px-3 py-2 text-left text-sm font-bold whitespace-nowrap text-foreground";
 
 function DaysTable({
   report,
@@ -68,7 +69,7 @@ function DaysTable({
   return (
     <ScrollTable>
       <thead>
-        <tr className="border-b">
+        <tr>
           <th className={cn(stickyHead, headCell)}>{words.day}</th>
           {columns.map((column) => (
             <th key={column.id} className={headCell}>
@@ -114,7 +115,7 @@ function CountsTable({
   return (
     <ScrollTable>
       <thead>
-        <tr className="border-b">
+        <tr>
           <th className={cn(stickyHead, headCell)}>
             {t.excel.equipmentColumn}
           </th>
